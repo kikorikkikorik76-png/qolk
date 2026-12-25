@@ -34,8 +34,18 @@ function ask(title,value='',ok='OK'){
  });
 }
 
+const COLORS=['#e17076','#7bc862','#65aadd','#a695e7','#ee7aae','#6ec9cb','#faa774'];
+const letter=t=>([...String(t).trim()][0]||'?').toUpperCase();
+const color=t=>COLORS[[...String(t)].reduce((a,c)=>a+c.codePointAt(0),0)%COLORS.length];
+const avatar=name=>{const a=el('div',{className:'ava',textContent:letter(name)});a.style.background=color(name);return a};
+function head(){
+ const inBot=view.name==='bot'&&!!bot.name,a=$('#ava'),s=$('#sub');
+ a.hidden=!inBot;s.hidden=!inBot;
+ if(inBot){a.textContent=letter(bot.name);a.style.background=color(bot.name);s.textContent=bot.tg?'@'+bot.tg:'бот'}
+}
 function frame(title,back){
  $('#title').textContent=title;$('#back').hidden=!back;$('#gear').hidden=true;
+ head();
  const m=$('#main');m.textContent='';return m;
 }
 async function go(v){
@@ -74,10 +84,12 @@ const screens={
   if(!store.get('conn'))return go({name:'conn'});
   frame('qolk bot').append(el('div',{className:'scroll'},el('div',{className:'hint',textContent:'Загрузка…'})),mainNav());
   const {bots}=await api({a:'bots'});if(n!==nav)return;
-  frame('qolk bot').append(el('div',{className:'scroll'},
-   ...bots.map(b=>el('div',{className:'card',onclick:()=>{bot={id:b.id};go({name:'bot',tab:'cmds'})}},el('b',{textContent:b.name}),el('span',{textContent:b.tg?'@'+b.tg:''}))),
-   bots.length?null:el('div',{className:'hint',textContent:'Ботов пока нет.'}),
-   btn('+ Новый бот',guard(async()=>{const name=await ask('Как назвать бота?');if(name===null)return;const {id}=await api({a:'create',name});bot={id};go({name:'bot',tab:'cmds'})}))),mainNav());
+  const create=guard(async()=>{const name=await ask('Как назвать бота?');if(name===null)return;const {id}=await api({a:'create',name});bot={id};go({name:'bot',tab:'chat'})});
+  frame('qolk bot').append(el('div',{className:'scroll chats'},
+   ...bots.map(b=>el('div',{className:'chatrow',onclick:()=>{bot={id:b.id};go({name:'bot',tab:'chat'})}},avatar(b.name),
+    el('div',{},el('b',{textContent:b.name}),el('span',{textContent:b.tg?'@'+b.tg:'только в приложении'})))),
+   bots.length?null:el('div',{className:'hint',textContent:'Ботов пока нет. Нажми ✏️ внизу.'})),
+   el('button',{className:'fab',textContent:'✏️',onclick:create,ariaLabel:'Новый бот'}),mainNav());
  },
  async ai(n){
   const {bots}=await api({a:'bots'});if(n!==nav)return;
@@ -89,7 +101,7 @@ const screens={
   const data=await api({a:'get',id:bot.id});if(n!==nav)return;
   Object.assign(bot,data);
   const m=frame(bot.name,true);
-  m.append(el('nav',{},...[['cmds','Команды'],['ai','ИИ'],['chat','Чат'],['tpl','Шаблоны'],['vars','Переменные'],['users','Люди'],['logs','Логи'],['tg','Telegram'],['set','Настройки']].map(([t,l])=>el('button',{textContent:l,className:view.tab===t?'on':'',onclick:()=>go({name:'bot',tab:t})}))));
+  m.append(el('nav',{},...[['chat','Чат'],['cmds','Команды'],['ai','ИИ'],['tpl','Шаблоны'],['vars','Переменные'],['users','Люди'],['logs','Логи'],['tg','Telegram'],['set','Настройки']].map(([t,l])=>el('button',{textContent:l,className:view.tab===t?'on':'',onclick:()=>go({name:'bot',tab:t})}))));
   m.querySelector('nav .on')?.scrollIntoView({block:'nearest',inline:'center'});
   await tabs[view.tab](m,n);
  },
@@ -185,18 +197,21 @@ const tabs={
    btn('Удалить бота',guard(async()=>{if(!confirm('Удалить бота «'+bot.name+'» со всеми командами и файлами?'))return;await api({a:'delete',id:bot.id});store.set('chat:'+bot.id,[]);go({name:'bots'})}),'bad')));
  },
  chat(m){
-  const id=bot.id,key='chat:'+id,list=el('div',{className:'scroll'});
+  const id=bot.id,key='chat:'+id,list=el('div',{className:'scroll chat'});
   const draw=msg=>{
    list.querySelector(':scope>.hint')?.remove();
-   if(msg.me){list.append(el('div',{className:'msg me',textContent:msg.text}));return}
+   const stamp=()=>msg.at?el('time',{textContent:new Date(msg.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+(msg.me?' ✓✓':'')}):null;
+   if(msg.me){list.append(el('div',{className:'msg me'},document.createTextNode(msg.text),stamp()));return}
    if(msg.error){list.append(el('div',{className:'msg err',textContent:msg.error}));return}
    const box=el('div',{className:'msg'});
    if(msg.file)box.append(fileView(id,msg));
    if(msg.text)box.append(document.createTextNode(msg.text));
+   const t=stamp();if(t)box.append(t);
    list.append(box);
    if(msg.buttons&&msg.buttons.length)list.append(el('div',{className:'inline'},...msg.buttons.map(([l,c])=>el('button',{textContent:l,onclick:()=>send(c,l)}))));
   };
   const add=(...msgs)=>{
+   msgs.forEach(x=>x.at=Date.now());
    const h=store.get(key,[]).concat(msgs).slice(-100);store.set(key,h);
    if(list.isConnected){msgs.forEach(draw);list.scrollTop=list.scrollHeight}
   };
@@ -225,7 +240,13 @@ const tabs={
    await api({a:'upload',id,var:name,name:f.name,mime:f.type,data});
    add({me:true,text:'📎 '+f.name+' → '+name});toast('Готово: переменная '+name);
   });
-  m.append(list,el('div',{className:'bar'},btn('📎',()=>picker.click(),'ghost'),input,btn('➤',submit),picker));
+  const menu=()=>{
+   const d=el('dialog',{className:'sheet'},...bot.commands.map(c=>el('button',{textContent:'/'+c.name,onclick:()=>{d.close();send('/'+c.name)}})));
+   d.onclose=()=>d.remove();d.onclick=e=>{if(e.target===d)d.close()};document.body.append(d);d.showModal();
+  };
+  input.placeholder='Сообщение';
+  const icon=(text,cls,onclick,label)=>el('button',{type:'button',textContent:text,className:cls,onclick,ariaLabel:label});
+  m.append(list,el('div',{className:'bar'},icon('☰ Меню','menu',menu,'Команды'),input,icon('📎','',()=>picker.click(),'Файл'),icon('➤','send',submit,'Отправить'),picker));
   const h=store.get(key,[]);h.forEach(draw);
   if(!h.length)list.append(el('div',{className:'hint',textContent:'Напиши команду, например /start'}));
   list.scrollTop=list.scrollHeight;
