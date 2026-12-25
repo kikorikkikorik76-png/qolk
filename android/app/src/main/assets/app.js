@@ -35,7 +35,7 @@ function ask(title,value='',ok='OK'){
 }
 
 function frame(title,back){
- $('#title').textContent=title;$('#back').hidden=!back;$('#gear').hidden=view.name!=='bots';
+ $('#title').textContent=title;$('#back').hidden=!back;$('#gear').hidden=true;
  const m=$('#main');m.textContent='';return m;
 }
 async function go(v){
@@ -43,8 +43,8 @@ async function go(v){
  view=v;const n=++nav;
  try{await screens[v.name](n)}catch(e){
   if(n!==nav)return;
-  const m=frame('qolk bot',v.name!=='bots');$('#gear').hidden=false;
-  m.append(el('div',{className:'scroll'},el('div',{className:'err',textContent:e.message}),btn('Повторить',()=>go(v))));
+  const m=frame('qolk bot',v.name!=='bots');
+  m.append(el('div',{className:'scroll'},el('div',{className:'err',textContent:e.message}),btn('Повторить',()=>go(v)),/пароль/i.test(e.message)?btn('Ввести пароль',()=>go({name:'conn'}),'ghost'):null));
  }
 }
 window.goBack=()=>{
@@ -72,19 +72,26 @@ const screens={
  },
  async bots(n){
   if(!store.get('conn'))return go({name:'conn'});
-  frame('qolk bot').append(el('div',{className:'scroll'},el('div',{className:'hint',textContent:'Загрузка…'})));
+  frame('qolk bot').append(el('div',{className:'scroll'},el('div',{className:'hint',textContent:'Загрузка…'})),mainNav());
   const {bots}=await api({a:'bots'});if(n!==nav)return;
   frame('qolk bot').append(el('div',{className:'scroll'},
    ...bots.map(b=>el('div',{className:'card',onclick:()=>{bot={id:b.id};go({name:'bot',tab:'cmds'})}},el('b',{textContent:b.name}),el('span',{textContent:b.tg?'@'+b.tg:''}))),
    bots.length?null:el('div',{className:'hint',textContent:'Ботов пока нет.'}),
-   btn('+ Новый бот',guard(async()=>{const name=await ask('Как назвать бота?');if(name===null)return;const {id}=await api({a:'create',name});bot={id};go({name:'bot',tab:'cmds'})}))));
+   btn('+ Новый бот',guard(async()=>{const name=await ask('Как назвать бота?');if(name===null)return;const {id}=await api({a:'create',name});bot={id};go({name:'bot',tab:'cmds'})}))),mainNav());
  },
+ async ai(n){
+  const {bots}=await api({a:'bots'});if(n!==nav)return;
+  const m=frame('ИИ');aiPanel(m,bots);m.append(mainNav());
+ },
+ key(){const m=frame('Ключ нейросети');keyPanel(m);m.append(mainNav())},
+ help(){const m=frame('Справка');m.append(el('div',{className:'scroll'},el('div',{className:'card hint',textContent:HELP})),mainNav())},
  async bot(n){
   const data=await api({a:'get',id:bot.id});if(n!==nav)return;
   Object.assign(bot,data);
   const m=frame(bot.name,true);
-  m.append(el('nav',{},...[['cmds','Команды'],['chat','Чат'],['vars','Переменные'],['set','Настройки']].map(([t,l])=>el('button',{textContent:l,className:view.tab===t?'on':'',onclick:()=>go({name:'bot',tab:t})}))));
-  tabs[view.tab](m);
+  m.append(el('nav',{},...[['cmds','Команды'],['ai','ИИ'],['chat','Чат'],['tpl','Шаблоны'],['vars','Переменные'],['users','Люди'],['logs','Логи'],['tg','Telegram'],['set','Настройки']].map(([t,l])=>el('button',{textContent:l,className:view.tab===t?'on':'',onclick:()=>go({name:'bot',tab:t})}))));
+  m.querySelector('nav .on')?.scrollIntoView({block:'nearest',inline:'center'});
+  await tabs[view.tab](m,n);
  },
  edit(){
   const c=view.cmd;
@@ -112,6 +119,42 @@ const screens={
 };
 
 const tabs={
+ ai(m){aiPanel(m,[{id:bot.id,name:bot.name,tg:bot.tg}])},
+ tpl(m){
+  m.append(el('div',{className:'scroll'},el('div',{className:'hint',textContent:'Добавляет готовые команды в этого бота. Команды с теми же именами заменятся (можно отменить).'}),
+   ...TEMPLATES.map(t=>el('div',{className:'card'},el('b',{textContent:t.title}),btn('Добавить',guard(async()=>{
+    if(!confirm('Добавить «'+t.title+'»? Команды: '+t.commands.map(c=>'/'+c.name).join(', ')))return;
+    await api({a:'import',id:bot.id,commands:t.commands});toast('Добавлено');go({name:'bot',tab:'cmds'})})))),
+   btn('↩ Отменить последнее изменение',guard(async()=>{await api({a:'undo',id:bot.id});toast('Отменено')}),'ghost')));
+ },
+ async users(m,n){
+  const{users}=await api({a:'users',id:bot.id});if(n!==nav)return;
+  const text=el('textarea',{rows:3,placeholder:'Текст рассылки всем'});
+  m.append(el('div',{className:'scroll'},text,btn('Разослать',guard(async()=>{
+    if(!text.value.trim()||!confirm('Отправить всем?'))return;
+    let after='',sent=0;do{const r=await api({a:'cast',id:bot.id,text:text.value,after});sent+=r.sent;after=r.next}while(after);
+    toast('Отправлено: '+sent)})),
+   el('div',{className:'hint',textContent:'Всего людей: '+users.length}),
+   ...users.map(u=>el('div',{className:'card'},el('b',{textContent:u.name+(u.username?' @'+u.username:'')}),el('span',{textContent:u.n+' команд · '+when(u.last)})))));
+ },
+ async logs(m,n){
+  const{logs}=await api({a:'logs',id:bot.id});if(n!==nav)return;
+  m.append(el('div',{className:'scroll'},
+   el('div',{className:'row'},btn('Обновить',()=>go(view),'ghost grow'),btn('Очистить',guard(async()=>{await api({a:'clearlogs',id:bot.id});go(view)}),'bad grow')),
+   ...logs.map(l=>el('div',{className:'card col'},el('span',{textContent:when(l.at)+' · '+l.source+' '+l.user}),el('div',{textContent:l.text}),l.error?el('div',{className:'err',textContent:l.error}):null)),
+   logs.length?null:el('div',{className:'hint',textContent:'Пока пусто.'})));
+ },
+ tg(m){
+  const token=el('input',{placeholder:'Токен из @BotFather',type:'password'}),info=el('div',{className:'hint'});
+  const show=r=>info.textContent=(r.ok?'✅ Подключение в порядке':'❌ Telegram не шлёт сообщения сюда. Нажми «Починить».')+'\nВ очереди: '+r.pending+(r.error?'\nОшибка: '+r.error:'');
+  m.append(el('div',{className:'scroll'},
+   el('div',{className:'hint',textContent:bot.tg?'Подключён: @'+bot.tg:'Вставь токен, чтобы бот заработал в Telegram.'}),
+   token,btn(bot.tg?'Заменить токен':'Подключить',guard(async()=>{if(!token.value.trim())return toast('Вставь токен');await api({a:'tg',id:bot.id,token:token.value});toast('Подключено');go(view)})),
+   bot.tg?btn('Проверить подключение',guard(async()=>show(await api({a:'tgstatus',id:bot.id}))),'ghost'):null,
+   bot.tg?btn('Починить',guard(async()=>show(await api({a:'tgfix',id:bot.id}))),'ghost'):null,info,
+   bot.tg?btn('Показать команды в меню Telegram',guard(async()=>{const r=await api({a:'tgmenu',id:bot.id});toast('В меню команд: '+r.count)}),'ghost'):null,
+   bot.tg?btn('Отключить Telegram',guard(async()=>{await api({a:'tg',id:bot.id,token:''});go(view)}),'bad'):null));
+ },
  cmds(m){
   m.append(el('div',{className:'scroll'},
    ...bot.commands.map(c=>el('div',{className:'card',onclick:()=>go({name:'edit',cmd:{name:c.name,old:c.name,code:c.code}})},el('b',{textContent:'/'+c.name}),el('span',{textContent:c.code.split('\n').length+' стр.'}))),
@@ -125,12 +168,20 @@ const tabs={
    bot.vars.length?null:el('div',{className:'hint',textContent:'Пусто. Переменные появятся после команд или когда пришлёшь файл в чат.'})));
  },
  set(m){
-  const token=el('input',{placeholder:'Токен из @BotFather',autocapitalize:'off',spellcheck:false});
-  m.append(el('div',{className:'scroll'},
-   el('div',{className:'hint',textContent:bot.tg?'Подключён к Telegram: @'+bot.tg:'Чтобы бот работал в Telegram, вставь токен. Без него он отвечает только в этом приложении.'}),
-   token,btn(bot.tg?'Заменить токен':'Подключить Telegram',guard(async()=>{if(!token.value.trim())return toast('Вставь токен');await api({a:'tg',id:bot.id,token:token.value});toast('Подключено');go(view)})),
-   bot.tg?btn('Отключить Telegram',guard(async()=>{await api({a:'tg',id:bot.id,token:''});go(view)}),'ghost'):null,
-   bot.error?el('div',{className:'err',textContent:'Последняя ошибка в Telegram:\n'+bot.error}):null,
+  const name=el('input',{value:bot.name}),picker=el('input',{type:'file',hidden:true});
+  picker.onchange=guard(async()=>{
+   const f=picker.files[0];picker.value='';if(!f)return;
+   let j;try{j=JSON.parse(await f.text())}catch(e){return toast('Это не файл бота')}
+   await api({a:'import',id:bot.id,commands:j.commands});toast('Загружено');go({name:'bot',tab:'cmds'});
+  });
+  m.append(el('div',{className:'scroll'},name,
+   btn('Переименовать',guard(async()=>{await api({a:'rename',id:bot.id,name:name.value});go(view)})),
+   btn('Сохранить команды в файл',()=>{
+    const text=JSON.stringify({name:bot.name,commands:bot.commands},null,1),file='qolk-bot.json';
+    const data=btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+    if(window.Android)Android.save(file,'application/json',data);else el('a',{href:'data:application/json;base64,'+data,download:file}).click();
+   },'ghost'),
+   btn('Загрузить команды из файла',()=>picker.click(),'ghost'),picker,
    btn('Удалить бота',guard(async()=>{if(!confirm('Удалить бота «'+bot.name+'» со всеми командами и файлами?'))return;await api({a:'delete',id:bot.id});store.set('chat:'+bot.id,[]);go({name:'bots'})}),'bad')));
  },
  chat(m){
@@ -180,6 +231,44 @@ const tabs={
   list.scrollTop=list.scrollHeight;
  }
 };
+
+const when=t=>new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+const mainNav=()=>el('nav',{className:'bottom'},...[['bots','🤖 Боты'],['ai','✨ ИИ'],['key','🔑 Ключ'],['help','📖 Справка']].map(([v,l])=>el('button',{textContent:l,className:view.name===v?'on':'',onclick:()=>go({name:v})})));
+const HELP='print("текст") — бот пишет\ninput() — текст после команды\nprint("текст", button="команда") — кнопка\nbutton=("Подпись","команда 10") — своя подпись\nprint(photo, "подпись") — отправить файл\nuser_id, user_name — кто пишет\nПеременные общие для всех команд.\n\nФайл: Чат → 📎 → имя латиницей.\nИИ: вставь ключ во вкладке «Ключ», потом напиши, что сделать.';
+
+function keyPanel(m){
+ const c=store.get('ai',{}),key=el('input',{type:'password',value:c.key||'',placeholder:'API-ключ'}),model=el('input',{value:c.model||'',placeholder:'Модель (пусто — по умолчанию)'}),base=el('input',{value:c.base||'',placeholder:'Свой адрес API (обычно пусто)'});
+ model.setAttribute('list','models');const list=el('datalist',{id:'models'}),found=el('div',{className:'col'});
+ const save=()=>store.set('ai',{key:key.value.trim(),model:model.value.trim(),base:base.value.trim()});
+ m.append(el('div',{className:'scroll'},
+  el('div',{className:'hint',textContent:'Подходит ключ Claude, OpenAI, Gemini, OpenRouter или Groq: сервис определяется сам. Ключ хранится на телефоне.'}),
+  key,model,list,base,btn('Сохранить',()=>{save();toast('Сохранено')}),
+  btn('Показать модели',guard(async()=>{save();const{models}=await api({a:'models',key:key.value.trim(),base:base.value.trim()});
+   found.textContent='';found.append(...models.map(x=>btn(x,()=>{model.value=x;save();toast('Выбрана '+x)},'ghost')))}),'ghost'),found));
+}
+
+function aiPanel(m,bots){
+ if(!bots.length){m.append(el('div',{className:'scroll'},el('div',{className:'hint',textContent:'Сначала создай бота.'})));return}
+ const pick=el('select',{},...bots.map(b=>el('option',{value:b.id,textContent:b.name+(b.tg?' @'+b.tg:'')})));
+ const text=el('textarea',{rows:4,placeholder:'Например: сделай казино с монетами и кнопками'}),out=el('div',{className:'col'});
+ text.oninput=()=>{const at=text.value.match(/@(\w+)/);const b=at&&bots.find(x=>(x.tg||'').toLowerCase()===at[1].toLowerCase());if(b)pick.value=b.id};
+ const go_=btn('✨ Сделать',guard(async()=>{
+  const c=store.get('ai',{});if(!c.key){toast('Сначала вставь ключ во вкладке «Ключ»');return go({name:'key'})}
+  const at=text.value.match(/@(\w+)/);
+  if(at&&!bots.some(x=>(x.tg||'').toLowerCase()===at[1].toLowerCase()))return toast('Бот @'+at[1]+' здесь не найден. Подключи его во вкладке Telegram.');
+  const id=pick.value;go_.disabled=true;out.textContent='';out.append(el('div',{className:'hint',textContent:'Нейросеть пишет код, это может занять пару минут…'}));
+  try{
+   const r=await api({a:'ai',id,prompt:text.value,key:c.key,model:c.model,base:c.base});
+   out.textContent='';out.append(el('div',{className:'card col'},el('div',{textContent:r.reply}),
+    el('div',{className:'hint',textContent:(r.saved.length?'Записаны: '+r.saved.map(x=>'/'+x).join(', '):'Команды не менялись')+(r.removed.length?'\nУдалены: '+r.removed.join(', '):'')}),
+    r.bad.length?el('div',{className:'err',textContent:'Есть ошибки в коде:\n'+r.bad.join('\n')}):null),
+    btn('Проверить в чате',()=>{bot={id};go({name:'bot',tab:'chat'})}),
+    btn('↩ Отменить',guard(async()=>{await api({a:'undo',id});toast('Отменено')}),'ghost'));
+  }catch(e){out.textContent='';out.append(el('div',{className:'err',textContent:e.message}))}finally{go_.disabled=false}
+ }));
+ m.append(el('div',{className:'scroll'},bots.length>1?pick:null,text,go_,
+  el('div',{className:'row'},...['Казино с монетами','Викторина','Магазин'].map(x=>btn(x,()=>text.value='Сделай: '+x.toLowerCase(),'ghost grow small'))),out));
+}
 
 function fileView(id,msg){
  const box=el('div',{}),load=()=>api({a:'file',id,file:msg.file});

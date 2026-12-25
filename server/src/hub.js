@@ -1,3 +1,5 @@
+import * as AI from './ai.js';
+
 const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'content-type,authorization','access-control-allow-methods':'POST, GET, OPTIONS'};
 const json=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'content-type':'application/json; charset=utf-8',...CORS}});
 const CHUNK=1024*1024,MAX_FILE=10*CHUNK;
@@ -15,7 +17,7 @@ export class Hub{
   if(req.method==='OPTIONS')return new Response(null,{headers:CORS});
   const url=new URL(req.url),pass=this.env.PASSWORD||'';
   try{
-   if(url.pathname==='/')return json({app:'qolk',ready:pass.length>=6});
+   if(url.pathname==='/')return json({app:'qolk',ready:pass.length>=6,version:2});
    if(url.pathname.startsWith('/tg/')&&req.method==='POST')return await this.telegram(url.pathname.slice(4),req);
    if(url.pathname!=='/api'||req.method!=='POST')return json({error:'Нет такой страницы'},404);
    if(pass.length<6)return json({error:'На сервере не задан секрет PASSWORD (минимум 6 символов)'},503);
@@ -38,7 +40,32 @@ export class Hub{
    await this.db.put('c:'+id+':hello','print("Ты написал после команды:", input())');
    return{id};
   }
+  if(b.a==='models')return{models:await AI.models(String(b.key||''),b.base)};
   const bot=await this.bot(b.id),id=b.id;
+  if(b.a==='ai')return await this.ai(id,b);
+  if(b.a==='undo')return await this.queue(id,()=>this.undo(id));
+  if(b.a==='rename'){bot.name=String(b.name||'').trim().slice(0,40)||bot.name;await this.db.put('bot:'+id,bot);return{ok:true}}
+  if(b.a==='logs')return{logs:(await this.db.get('log:'+id)||[]).reverse()};
+  if(b.a==='clearlogs'){await this.db.delete('log:'+id);bot.error='';await this.db.put('bot:'+id,bot);return{ok:true}}
+  if(b.a==='users')return{users:(await this.list('u:'+id+':')).map(([uid,v])=>({id:uid,...v})).sort((x,y)=>y.last-x.last)};
+  if(b.a==='cast')return await this.broadcast(id,bot,String(b.text||''),String(b.after||''));
+  if(b.a==='import'){
+   const cmds=(Array.isArray(b.commands)?b.commands:[]).slice(0,100);
+   if(!cmds.length)fail('В файле нет команд');
+   return await this.queue(id,()=>this.apply(id,cmds,[]));
+  }
+  if(b.a==='tgstatus'||b.a==='tgfix'||b.a==='tgmenu'){
+   if(!bot.token)fail('Сначала подключи Telegram в настройках');
+   const want=origin+'/tg/'+id;
+   if(b.a==='tgfix')await this.tg(bot.token,'setWebhook',{url:want,secret_token:bot.secret,allowed_updates:['message','callback_query']});
+   if(b.a==='tgmenu'){
+    const commands=(await this.list('c:'+id+':')).map(([n])=>n).filter(n=>/^[a-z0-9_]{1,32}$/.test(n)).slice(0,100).map(n=>({command:n,description:n}));
+    await this.tg(bot.token,'setMyCommands',{commands});
+    return{count:commands.length};
+   }
+   const i=await this.tg(bot.token,'getWebhookInfo');
+   return{ok:i.url===want,pending:i.pending_update_count,error:i.last_error_message||''};
+  }
   if(b.a==='get'){
    const vars=(await this.list('v:'+id+':')).map(([name,raw])=>{let v=JSON.parse(raw);return v&&v.$==='f'?{name,file:v.name,size:v.size}:{name,value:raw.slice(0,200)}});
    return{name:bot.name,tg:bot.username||'',error:bot.error||'',commands:(await this.list('c:'+id+':')).map(([name,code])=>({name,code})),vars};
@@ -46,7 +73,8 @@ export class Hub{
   if(b.a==='delete'){
    await this.tgOff(bot);
    const keys=['bot:'+id];
-   for(const p of['c:','v:','f:','cb:'])keys.push(...(await this.db.list({prefix:p+id+':'})).keys());
+   keys.push('log:'+id,'bak:'+id);
+   for(const p of['c:','v:','f:','cb:','u:'])keys.push(...(await this.db.list({prefix:p+id+':'})).keys());
    for(let i=0;i<keys.length;i+=128)await this.db.delete(keys.slice(i,i+128));
    return{ok:true};
   }
@@ -74,6 +102,8 @@ export class Hub{
    if(token){
     if(!/^\d+:[\w-]{30,}$/.test(token))fail('Это не похоже на токен из @BotFather');
     const me=await this.tg(token,'getMe');
+    /* тот же токен у другого бота отвязываем, иначе его удаление сняло бы подключение */
+    for(const[other,v]of await this.list('bot:'))if(other!==id&&v.token===token){delete v.token;delete v.username;delete v.secret;await this.db.put('bot:'+other,v)}
     const secret=rid();
     await this.tg(token,'setWebhook',{url:origin+'/tg/'+id,secret_token:secret,allowed_updates:['message','callback_query']});
     Object.assign(bot,{token,secret,username:me.username});
@@ -91,7 +121,7 @@ export class Hub{
   return next;
  }
 
- async exec(id,text,userId,userName){
+ async exec(id,text,userId,userName,source='приложение'){
   const name=cmdName(text),code=await this.db.get('c:'+id+':'+name);
   if(code===undefined)return{out:[],missing:name};
   const args=text.trim().replace(/^\S+\s*/,'');
@@ -99,6 +129,7 @@ export class Hub{
   const r=await this.run({code,args,vars,user_id:userId,user_name:userName});
   for(const k in r.vars)if(r.vars[k]!==vars[k]&&k.length<=100)await this.db.put('v:'+id+':'+k,r.vars[k]);
   for(const k in vars)if(!(k in r.vars))await this.db.delete('v:'+id+':'+k);
+  await this.log(id,{source,user:userName,text:text.slice(0,100),error:r.error||''});
   return{out:r.out,error:r.error,skipped:r.skipped};
  }
 
@@ -130,6 +161,66 @@ export class Hub{
   const bytes=new Uint8Array(meta.size);
   for(let i=0,n=0;i<meta.size;i+=CHUNK,n++)bytes.set(await this.db.get(key+':'+n),i);
   return{...meta,bytes};
+ }
+
+ /* ---------- нейросеть ---------- */
+ async ai(id,b){
+  const key=String(b.key||'').trim(),ask=String(b.prompt||'').trim().slice(0,6000);
+  if(!key)fail('Вставь API-ключ нейросети');
+  if(!ask)fail('Напиши, что сделать');
+  const commands=(await this.list('c:'+id+':')).map(([name,code])=>({name,code}));
+  const files=(await this.list('v:'+id+':')).map(([n,raw])=>{const v=JSON.parse(raw);return v&&v.$==='f'?n+' (файл '+v.name+')':n});
+  const user='Сейчас в боте команды:\n'+JSON.stringify(commands).slice(0,60000)+'\nПеременные: '+(files.join(', ')||'нет')+'\n\nЗадача: '+ask;
+  const opts={key,base:b.base,model:b.model},messages=[{role:'user',content:user}];
+  let text=await AI.chat(opts,AI.SYSTEM,messages),r=AI.parse(text);
+  let bad=await this.syntax(r.commands);
+  if(bad.length){
+   messages.push({role:'assistant',content:text},{role:'user',content:'Синтаксические ошибки:\n'+bad.join('\n')+'\nИсправь и пришли тот же JSON целиком.'});
+   r=AI.parse(await AI.chat(opts,AI.SYSTEM,messages));
+   bad=await this.syntax(r.commands);
+  }
+  const done=await this.queue(id,()=>this.apply(id,r.commands,r.delete));
+  return{reply:r.reply,...done,bad};
+ }
+ async syntax(commands){
+  if(!commands.length)return[];
+  const list=commands.slice(0,100).map(c=>[String(c.name),String(c.code||'')]);
+  const code='n=0\nfor name,src in '+JSON.stringify(list)+':\n    try:\n        compile(src,name,"exec")\n    except SyntaxError as e:\n        if n<20:\n            print(name+": "+str(e))\n        n+=1';
+  const res=await this.run({code,args:'',vars:{},user_id:'0',user_name:''});
+  return res.out.map(m=>m.text);
+ }
+ /* меняет команды, запоминая прежние для отмены */
+ async apply(id,commands,remove){
+  const before=Object.fromEntries(await this.list('c:'+id+':')),bak={},saved=[],removed=[];
+  for(const c of commands.slice(0,100)){
+   const name=cmdName(c.name),code=String(c.code||'');
+   if(!name||name.includes(':')||!code||code.length>20000)continue;
+   if(!(name in bak))bak[name]=before[name]??null;
+   await this.db.put('c:'+id+':'+name,code);saved.push(name);
+  }
+  for(const x of remove){
+   const name=cmdName(x);
+   if(!(name in before)||saved.includes(name))continue;
+   bak[name]=before[name];await this.db.delete('c:'+id+':'+name);removed.push(name);
+  }
+  if(saved.length||removed.length)await this.db.put('bak:'+id,bak);
+  return{saved,removed};
+ }
+ async undo(id){
+  const bak=await this.db.get('bak:'+id);if(!bak)fail('Отменять нечего');
+  for(const[name,code]of Object.entries(bak))if(code===null)await this.db.delete('c:'+id+':'+name);else await this.db.put('c:'+id+':'+name,code);
+  await this.db.delete('bak:'+id);
+  return{ok:true};
+ }
+
+ /* рассылка порциями: на бесплатном тарифе не больше 50 запросов за раз */
+ async broadcast(id,bot,text,after){
+  if(!bot.token)fail('Сначала подключи Telegram');
+  if(!text.trim())fail('Напиши текст рассылки');
+  const all=(await this.list('u:'+id+':')).filter(([uid,v])=>v.chat&&uid>after);
+  let sent=0;
+  for(const[,v]of all.slice(0,40))try{await this.tg(bot.token,'sendMessage',{chat_id:v.chat,text:text.slice(0,4000)});sent++}catch(e){}
+  return{sent,next:all.length>40?all[39][0]:''};
  }
 
  /* ---------- Telegram ---------- */
@@ -168,7 +259,9 @@ export class Hub{
   const chat_id=msg.chat.id;
   try{
    await this.queue(id,async()=>{
-    const r=await this.exec(id,text,String(from.id),from.first_name||'');
+    const uid=String(from.id),seen=await this.db.get('u:'+id+':'+uid);
+    await this.db.put('u:'+id+':'+uid,{name:from.first_name||'',username:from.username||'',chat:msg.chat.type==='private'?chat_id:seen?.chat||null,n:(seen?.n||0)+1,last:Date.now()});
+    const r=await this.exec(id,text,uid,from.first_name||'','Telegram');
     for(const m of r.out){
      const markup=await this.keyboard(id,m.buttons);
      if(m.file){
@@ -184,5 +277,7 @@ export class Hub{
   }catch(e){await this.note(id,e.message)}
   return new Response('ok');
  }
- async note(id,error){const bot=await this.db.get('bot:'+id);if(bot){bot.error=String(error).slice(0,1500);await this.db.put('bot:'+id,bot)}}
+ async log(id,entry){const l=await this.db.get('log:'+id)||[];l.push({at:Date.now(),...entry});await this.db.put('log:'+id,l.slice(-60))}
+
+ async note(id,error){await this.log(id,{source:'Telegram',user:'',text:'',error:String(error).slice(0,1500)});const bot=await this.db.get('bot:'+id);if(bot){bot.error=String(error).slice(0,1500);await this.db.put('bot:'+id,bot)}}
 }
