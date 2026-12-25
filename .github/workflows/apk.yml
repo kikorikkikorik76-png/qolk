@@ -1,0 +1,31 @@
+name: APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Собрать APK
+        run: gradle -p android assembleDebug
+      - name: Выложить в Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk qolk-bot.apk
+          gh release create "v1.$GITHUB_RUN_NUMBER" qolk-bot.apk --title "qolk bot 1.$GITHUB_RUN_NUMBER" --notes "Скачай qolk-bot.apk и установи." --latest
