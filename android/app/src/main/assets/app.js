@@ -10,7 +10,7 @@ function el(tag,props,...kids){
 }
 const btn=(text,onclick,cls='')=>el('button',{className:'btn '+cls,textContent:text,onclick,type:'button'});
 let toastTimer;
-function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.style.display='none',4000)}
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.classList.remove('show'),3500)}
 
 async function api(body){
  const c=store.get('conn');
@@ -21,6 +21,7 @@ async function api(body){
  if(!r.ok)throw new Error(j.error||'Ошибка '+r.status);
  return j;
 }
+function shut(d){if(!d.open||d.classList.contains('closing'))return;d.classList.add('closing');setTimeout(()=>d.close(),170)}
 const guard=fn=>async(...a)=>{try{await fn(...a)}catch(e){toast(e.message)}};
 
 /* окно с вопросом */
@@ -55,6 +56,9 @@ const ICONS={
  users:'M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3 3 0 010 6M18 14c2 .7 3 2.700 3 6',
  logs:'M5 6h14M5 12h14M5 18h9',
  tg:'M4 12l16-7-3 15-5-4-3 3v-5z',
+ search:'M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L21 21',
+ checks:'M2 13l4 4L16 7M11 16l1 1L22 7',
+ smile:'M20 13a8 8 0 11-9-9c0 5 4 9 9 9zM20 13L11 4M8.5 14c1 1.5 4 1.5 5 0M8 10h.01',
  set:'M12 15a3 3 0 100-6 3 3 0 000 6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'
 };
 function icon(name){
@@ -69,10 +73,39 @@ const openTab=tab=>go({name:'bot',tab});
 const row=(ic,bg,title,sub,onclick)=>{const i=el('i',{},icon(ic));i.style.background=bg;return el('button',{type:'button',className:'setrow',onclick},i,el('span',{textContent:title}),el('em',{textContent:sub||''}))};
 
 function sheet(...items){
- const d=el('dialog',{className:'sheet'},...items.map(([text,run])=>el('button',{textContent:text,onclick:()=>{d.close();run()}})));
- d.onclose=()=>d.remove();d.onclick=e=>{if(e.target===d)d.close()};document.body.append(d);d.showModal();
+ const d=el('dialog',{className:'sheet'},...items.map(([text,run],i)=>{const b=el('button',{textContent:text,onclick:()=>{shut(d);run()}});b.style.animationDelay=Math.min(i,10)*25+'ms';return b}));
+ d.onclose=()=>d.remove();d.onclick=e=>{if(e.target===d)shut(d)};d.oncancel=e=>{e.preventDefault();shut(d)};document.body.append(d);d.showModal();
+}
+/* переходы как в Telegram: новый экран выезжает справа, старый уезжает */
+let motion='',shown='';
+const depth=v=>v.name==='edit'?3:v.name!=='bot'?0:v.tab==='chat'?1:v.tab==='info'?2:3;
+const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+function snapshot(){
+ document.querySelectorAll('.ghost').forEach(g=>g.remove());
+ const g=el('div',{className:'ghost'+(document.body.classList.contains('tg')?' tg':'')}),h=$('header'),m=$('#main');
+ const hc=h.cloneNode(true),mc=m.cloneNode(true);
+ for(const x of[hc,mc])for(const e of[x,...x.querySelectorAll('[id]')])if(e.id!=='sub')e.removeAttribute('id');
+ g.append(hc,mc);g.inert=true;document.body.append(g);
+ const from=m.querySelectorAll('.scroll');mc.querySelectorAll('.scroll').forEach((e,i)=>e.scrollTop=from[i].scrollTop);
+ return g;
+}
+function animate(g,kind){
+ const page=[$('header'),$('#main')],o={duration:340,easing:'cubic-bezier(.22,.8,.24,1)'};
+ const done=()=>{g.remove();page.forEach(e=>e.classList.remove('over','under'))};
+ if(kind==='fade'){
+  g.animate([{opacity:1},{opacity:0}],{duration:180,fill:'forwards'});
+  page.forEach(e=>e.animate([{opacity:0,transform:'scale(.97)'},{opacity:1,transform:'none'}],{duration:240,easing:o.easing}));
+  setTimeout(done,260);return;
+ }
+ const fwd=kind==='forward';
+ g.style.zIndex=fwd?1:3;page.forEach(e=>e.classList.add(fwd?'over':'under'));
+ g.animate([{transform:'none',filter:'brightness(1)'},{transform:fwd?'translateX(-28%)':'translateX(100%)',filter:fwd?'brightness(.6)':'brightness(1)'}],{...o,fill:'forwards'});
+ page.forEach(e=>e.animate([{transform:fwd?'translateX(100%)':'translateX(-28%)'},{transform:'none'}],o));
+ setTimeout(done,o.duration+20);
 }
 function frame(title,back){
+ const kind=motion;motion='';
+ if(kind&&!calm()&&$('#main').children.length){const g=snapshot();queueMicrotask(()=>animate(g,kind))}
  const chat=view.name==='bot'&&view.tab==='chat'&&!!bot.name,h=$('header');
  document.body.classList.toggle('tg',chat);
  h.textContent='';
@@ -88,6 +121,8 @@ function frame(title,back){
 }
 async function go(v){
  if(view.name==='edit'&&view.dirty&&!confirm('Выйти без сохранения кода?'))return;
+ const key=v.name+':'+(v.tab||'');
+ if(key!==shown){const a=depth(view),b=depth(v);motion=b>a?'forward':b<a?'back':'fade';shown=key}else motion='';
  view=v;const n=++nav;
  try{await screens[v.name](n)}catch(e){
   if(n!==nav)return;
@@ -97,7 +132,7 @@ async function go(v){
 }
 window.goBack=()=>{
  const d=document.querySelector('dialog');
- if(d){d.close();return true}
+ if(d){shut(d);return true}
  if(view.name==='edit'){go({name:'bot',tab:'cmds'});return true}
  if(view.name==='bot'&&view.tab!=='chat'){openTab(view.tab==='info'?'chat':'info');return true}
  if(view.name!=='bots'){go({name:'bots'});return true}
@@ -115,23 +150,69 @@ const screens={
     let u=url.value.trim().replace(/\/+$/,'');if(!/^https?:\/\//.test(u))u='https://'+u;
     const old=store.get('conn');store.set('conn',{url:u,pass:pass.value});
     try{await api({a:'bots'})}catch(e){store.set('conn',old||null);throw e}
-    go({name:'bots'});
-   }))));
+    
+/* волна от пальца */
+document.addEventListener('pointerdown',e=>{
+ const t=e.target.closest('button,.chatrow,.card,.pill');
+ if(!t||t.disabled||calm())return;
+ const r=t.getBoundingClientRect(),size=2.2*Math.max(r.width,r.height);
+ if(getComputedStyle(t).position==='static')t.style.position='relative';
+ t.style.overflow='hidden';
+ const w=el('span',{className:'wave'});
+ w.style.cssText=`width:${size}px;height:${size}px;left:${e.clientX-r.left-size/2}px;top:${e.clientY-r.top-size/2}px`;
+ t.append(w);setTimeout(()=>w.remove(),550);
+},{passive:true});
+go({name:'bots'});   }))));
  },
  async bots(n){
   if(!store.get('conn'))return go({name:'conn'});
   frame('qolk bot').append(el('div',{className:'scroll'},el('div',{className:'hint',textContent:'Загрузка…'})),mainNav());
   const {bots}=await api({a:'bots'});if(n!==nav)return;
   const create=guard(async()=>{const name=await ask('Как назвать бота?');if(name===null)return;const {id}=await api({a:'create',name});bot={id};go({name:'bot',tab:'chat'})});
-  frame('qolk bot').append(el('div',{className:'scroll chats'},
-   ...bots.map(b=>el('div',{className:'chatrow',onclick:()=>{bot={id:b.id};go({name:'bot',tab:'chat'})}},avatar(b.name),
-    el('div',{},el('b',{textContent:b.name}),el('span',{textContent:b.tg?'@'+b.tg:'только в приложении'})))),
-   bots.length?null:el('div',{className:'hint',textContent:'Ботов пока нет. Нажми на карандаш внизу.'})),
-   ib('pen',create,'Новый бот','fab'),mainNav());
+  const last=b=>(store.get('chat:'+b.id,[]).slice(-1)[0])||null;
+  bots.sort((a,b)=>(last(b)?.at||0)-(last(a)?.at||0));
+  const m=frame('qolk bot'),h=$('header');
+  const list=el('div',{className:'scroll chats'});
+  let folder='all',query='',rise=true;
+  const folders=[['all','Все чаты',()=>true],['tg','Telegram',b=>b.tg],['app','Без Telegram',b=>!b.tg]];
+  const tabsBar=el('div',{className:'folders'});
+  const chatRow=b=>{
+   const x=last(b),preview=el('span');
+   if(!x)preview.textContent=b.tg?'@'+b.tg:'Напиши /start';
+   else{
+    if(x.me)preview.append('Вы: ');
+    preview.append(el('q',{textContent:x.error?'Ошибка в команде':x.file&&!x.text?'📎 '+x.name:x.text||'…'}));
+   }
+   const meta=el('small',{},x&&x.me?icon('checks'):null,x&&x.at?shortDate(x.at):'');
+   return el('div',{className:'chatrow',onclick:()=>{bot={id:b.id};go({name:'bot',tab:'chat'})}},avatar(b.name),
+    el('div',{},el('b',{textContent:b.name}),meta,preview,
+     b.tg?el('button',{type:'button',className:'open',textContent:'Открыть',onclick:e=>{e.stopPropagation();bot={id:b.id};openTab('info')}}):null));
+  };
+  const draw=()=>{
+   tabsBar.textContent='';
+   tabsBar.append(...folders.map(([k,title,f])=>el('button',{type:'button',className:folder===k?'on':'',onclick:()=>{folder=k;rise=true;draw()}},title,folder===k?el('i',{textContent:String(bots.filter(f).length)}):null)));
+   const shown=bots.filter(folders.find(f=>f[0]===folder)[2]).filter(b=>(b.name+' '+b.tg).toLowerCase().includes(query));
+   list.textContent='';list.append(...shown.map((b,i)=>{const r=chatRow(b);if(rise){r.classList.add('rise');r.style.animationDelay=Math.min(i,12)*30+'ms'}return r}));
+   rise=false;
+   if(!shown.length)list.append(el('div',{className:'hint',textContent:bots.length?'Ничего не найдено.':'Ботов пока нет. Нажми на карандаш внизу.'}));
+  };
+  const search=el('input',{className:'find',placeholder:'Поиск',hidden:true,oninput:()=>{query=search.value.trim().toLowerCase();draw()}});
+  h.textContent='';
+  h.append(el('div',{className:'me-ava'},el('div',{textContent:'q'})),el('div',{className:'head'},el('h1',{className:'brand',textContent:'qolk bot'})),search,
+   ib('search',()=>{search.hidden=!search.hidden;h.querySelector('.head').hidden=!search.hidden;if(search.hidden){search.value='';query='';draw()}else search.focus()},'Поиск'),
+   ib('more',()=>sheet(['Новый бот',create],['Настройки',()=>go({name:'settings'})],['Справка',()=>go({name:'help'})]),'Ещё'));
+  draw();
+  m.append(tabsBar,list,ib('pen',create,'Новый бот','fab'),mainNav());
  },
  async ai(n){
   const {bots}=await api({a:'bots'});if(n!==nav)return;
   const m=frame('ИИ');aiPanel(m,bots);m.append(mainNav());
+ },
+ settings(){
+  const m=frame('Настройки');
+  m.append(el('div',{className:'scroll'},el('div',{className:'group'},
+   row('ai','#a06ee1','Ключ и модель нейросети','',()=>{store.set('ai',{...store.get('ai',{}),ready:false});go({name:'ai'})}),
+   row('logs','#d9685f','Очистить историю чатов','',()=>{if(!confirm('Очистить историю всех чатов на телефоне?'))return;for(const k of Object.keys(localStorage))if(k.startsWith('chat:'))localStorage.removeItem(k);toast('Очищено')}))),mainNav());
  },
  help(){const m=frame('Справка');m.append(el('div',{className:'scroll'},el('div',{className:'card hint',textContent:HELP})),mainNav())},
  async bot(n){
@@ -241,35 +322,39 @@ const tabs={
  chat(m){
   const id=bot.id,key='chat:'+id,list=el('div',{className:'scroll chat'});
   let day='';
-  const draw=msg=>{
+  const draw=(msg,fresh)=>{
    list.querySelector(':scope>.hint')?.remove();
    const d=msg.at?new Date(msg.at).toLocaleDateString('ru-RU',{day:'numeric',month:'long'}):'';
    if(d&&d!==day){day=d;list.append(el('div',{className:'date',textContent:d}))}
-   const stamp=()=>msg.at?el('time',{textContent:new Date(msg.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+(msg.me?' ✓✓':'')}):null;
-   if(msg.me){list.append(el('div',{className:'msg me'},document.createTextNode(msg.text),stamp()));return}
-   if(msg.error){list.append(el('div',{className:'msg err',textContent:msg.error}));return}
+   const stamp=()=>msg.at?el('time',{textContent:new Date(msg.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}):null;
+   const pop=e=>{if(fresh===true)e.classList.add('new');return e};
+   if(msg.me){const t=stamp();if(t)t.append(icon('checks'));list.append(pop(el('div',{className:'msg me'},document.createTextNode(msg.text),t)));return}
+   if(msg.error){list.append(pop(el('div',{className:'msg err',textContent:msg.error})));return}
    const box=el('div',{className:'msg'});
    if(msg.file)box.append(fileView(id,msg));
    if(msg.text)box.append(document.createTextNode(msg.text));
    const t=stamp();if(t)box.append(t);
-   list.append(box);
-   if(msg.buttons&&msg.buttons.length)list.append(el('div',{className:'inline'},...msg.buttons.map(([l,c])=>el('button',{textContent:l,onclick:()=>send(c,l)}))));
+   if(msg.buttons&&msg.buttons.length)list.append(pop(el('div',{className:'keyed'},box,el('div',{className:'inline'},...msg.buttons.map(([l,c])=>el('button',{textContent:l,onclick:()=>send(c,l)}))))));
+   else list.append(pop(box));
   };
   const add=(...msgs)=>{
    msgs.forEach(x=>x.at=Date.now());
    const h=store.get(key,[]).concat(msgs).slice(-100);store.set(key,h);
-   if(list.isConnected){msgs.forEach(draw);list.scrollTop=list.scrollHeight}
+   if(list.isConnected){msgs.forEach(x=>draw(x,true));list.scrollTo({top:list.scrollHeight,behavior:'smooth'})}
   };
   const send=guard(async(text,shown)=>{
    text=text.trim();if(!text)return;
    if(busy)return toast('Подожди, предыдущая команда ещё выполняется');
    busy=true;add({me:true,text:shown||text});
+   const typing=el('div',{className:'msg typing new'},el('i'),el('i'),el('i')),sub=$('#sub');
+   const wait=setTimeout(()=>{if(list.isConnected){list.append(typing);list.scrollTo({top:list.scrollHeight,behavior:'smooth'});if(sub)sub.textContent='печатает…'}},150);
+   const stop=()=>{clearTimeout(wait);typing.remove();if(sub)sub.textContent='бот'};
    try{
-    const r=await api({a:'run',id,text});
+    const r=await api({a:'run',id,text});stop();
     if(r.missing!==undefined)return add({error:'Нет команды /'+r.missing});
     add(...r.out,...(r.error?[{error:r.error}]:[]));
     if(r.skipped&&r.skipped.length)toast('Не сохранились переменные: '+r.skipped.join(', '));
-   }catch(e){add({error:e.message})}finally{busy=false}
+   }catch(e){stop();add({error:e.message})}finally{busy=false}
   });
   const input=el('input',{placeholder:'/start'});
   const submit=()=>{if(busy)return toast('Подожди');send(input.value);input.value=''};
@@ -288,16 +373,17 @@ const tabs={
   const menu=()=>sheet(...bot.commands.map(c=>['/'+c.name,()=>send('/'+c.name)]),['Редактор команд',()=>openTab('cmds')],['Сделать через ИИ',()=>openTab('ai')]);
   input.placeholder='Сообщение';
   m.append(list,el('div',{className:'bar'},
-   el('div',{className:'field'},el('button',{type:'button',className:'menu',onclick:menu,ariaLabel:'Команды'},icon('menu'),'Меню'),input,ib('clip',()=>picker.click(),'Файл')),
+   el('div',{className:'field'},ib('smile',menu,'Команды'),input,ib('clip',()=>picker.click(),'Файл')),
    ib('send',submit,'Отправить','send'),picker));
-  const h=store.get(key,[]);h.forEach(draw);
+  const h=store.get(key,[]);h.forEach(x=>draw(x));
   if(!h.length)list.append(el('div',{className:'hint',textContent:'Напиши команду, например /start'}));
   list.scrollTop=list.scrollHeight;
  }
 };
 
+const shortDate=t=>{const d=new Date(t);return d.toDateString()===new Date().toDateString()?d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('ru-RU',{day:'2-digit',month:'short'})};
 const when=t=>new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-const mainNav=()=>el('nav',{className:'bottom'},...[['bots','Боты','chats'],['ai','ИИ','ai'],['help','Справка','help']].map(([v,l,ic])=>el('button',{className:view.name===v?'on':'',onclick:()=>go({name:v})},icon(ic),l)));
+const mainNav=()=>el('nav',{className:'bottom'},...[['bots','Чаты','chats'],['ai','ИИ','ai'],['settings','Настройки','set'],['help','Справка','help']].map(([v,l,ic])=>el('button',{className:view.name===v?'on':'',onclick:()=>go({name:v})},icon(ic),l)));
 const HELP='print("текст") — бот пишет\ninput() — текст после команды\nprint("текст", button="команда") — кнопка\nbutton=("Подпись","команда 10") — своя подпись\nprint(photo, "подпись") — отправить файл\nuser_id, user_name — кто пишет\nПеременные общие для всех команд.\n\nФайл: Чат → 📎 → имя латиницей.\nИИ: во вкладке «ИИ» вставь ключ, выбери модель, нажми «Продолжить» и напиши, что сделать.';
 
 /* ИИ: сначала ключ и модель, потом задание */
