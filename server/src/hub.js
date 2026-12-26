@@ -6,7 +6,12 @@ const CHUNK=1024*1024,MAX_FILE=10*CHUNK;
 const RESERVED=new Set('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield print input File user_id user_name'.split(' '));
 const fail=(msg,status=400)=>{throw Object.assign(new Error(msg),{status})};
 const rid=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');
-export const cmdName=s=>String(s||'').trim().replace(/^\//,'').split(/\s+/)[0].split('@')[0].toLowerCase().slice(0,64);
+export const cmdName=s=>{
+ let w=String(s||'').trim().split(/\s+/)[0];
+ if(w[0]==='/')w=w.split('@')[0]; /* /start@имя_бота в группах */
+ return w.toLowerCase().slice(0,64);
+};
+/* "*" — ответ на всё, что не совпало с другими командами */
 const fromB64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const toB64=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)};
 
@@ -35,13 +40,15 @@ export class Hub{
   if(b.a==='bots')return{bots:(await this.list('bot:')).map(([id,v])=>({id,name:v.name,tg:v.username||''}))};
   if(b.a==='create'){
    const id=rid(),name=String(b.name||'').trim().slice(0,40)||'Бот';
-   await this.db.put('bot:'+id,{name});
-   await this.db.put('c:'+id+':start','print("Привет! Я '+name.replace(/["\\]/g,'')+'", button="hello")');
+   await this.db.put('bot:'+id,{name,v2:true});
+   await this.db.put('c:'+id+':/start','print("Привет! Я '+name.replace(/["\\]/g,'')+'", button="hello")');
    await this.db.put('c:'+id+':hello','print("Ты написал после команды:", input())');
    return{id};
   }
   if(b.a==='models')return{models:await AI.models(String(b.key||''),b.base)};
   const bot=await this.bot(b.id),id=b.id;
+  await this.migrate(id,bot);
+  if(b.a==='check')return{error:await this.check(String(b.code||'').slice(0,20000))};
   if(b.a==='ai')return await this.ai(id,b);
   if(b.a==='undo')return await this.queue(id,()=>this.undo(id));
   if(b.a==='rename'){bot.name=String(b.name||'').trim().slice(0,40)||bot.name;await this.db.put('bot:'+id,bot);return{ok:true}}
@@ -59,7 +66,7 @@ export class Hub{
    const want=origin+'/tg/'+id;
    if(b.a==='tgfix')await this.tg(bot.token,'setWebhook',{url:want,secret_token:bot.secret,allowed_updates:['message','callback_query']});
    if(b.a==='tgmenu'){
-    const commands=(await this.list('c:'+id+':')).map(([n])=>n).filter(n=>/^[a-z0-9_]{1,32}$/.test(n)).slice(0,100).map(n=>({command:n,description:n}));
+    const commands=(await this.list('c:'+id+':')).map(([n])=>n).filter(n=>/^\/[a-z0-9_]{1,32}$/.test(n)).slice(0,100).map(n=>({command:n.slice(1),description:n.slice(1)}));
     await this.tg(bot.token,'setMyCommands',{commands});
     return{count:commands.length};
    }
@@ -79,8 +86,8 @@ export class Hub{
    return{ok:true};
   }
   if(b.a==='save'){
-   const name=cmdName(b.name),old=cmdName(b.old),code=String(b.code||'');
-   if(!name||name.includes(':'))fail('Дай команде имя без двоеточий');
+   const name=cmdName(b.name)||'*',old=cmdName(b.old),code=String(b.code||'');
+   if(name.includes(':'))fail('Имя команды не должно содержать двоеточие');
    if(code.length>20000)fail('Код длиннее 20000 символов');
    if(name!==old&&await this.db.get('c:'+id+':'+name)!==undefined)fail('Команда с таким именем уже есть');
    await this.db.put('c:'+id+':'+name,code);
@@ -88,7 +95,7 @@ export class Hub{
    return{name};
   }
   if(b.a==='delcmd'){await this.db.delete('c:'+id+':'+cmdName(b.name));return{ok:true}}
-  if(b.a==='run')return await this.queue(id,()=>this.exec(id,String(b.text||'').slice(0,4000),'app','Владелец'));
+  if(b.a==='run')return await this.queue(id,()=>this.exec(id,String(b.text||'').slice(0,4000),'app','Владелец','приложение',b.command));
   if(b.a==='upload')return await this.queue(id,()=>this.upload(id,b));
   if(b.a==='delvar')return await this.queue(id,()=>this.setVar(id,String(b.name),null));
   if(b.a==='file'){
@@ -121,10 +128,28 @@ export class Hub{
   return next;
  }
 
- async exec(id,text,userId,userName,source='приложение'){
-  const name=cmdName(text),code=await this.db.get('c:'+id+':'+name);
-  if(code===undefined)return{out:[],missing:name};
-  const args=text.trim().replace(/^\S+\s*/,'');
+ /* старые боты: команда start становится /start, чтобы кнопка Start в Telegram работала */
+ async migrate(id,bot){
+  if(bot.v2)return;
+  const all=await this.list('c:'+id+':');
+  if(all.some(([n])=>n==='start')&&!all.some(([n])=>n==='/start'))
+   for(const[n,code]of all){
+    const fixed=code.replace(/(button\s*=\s*|,\s*)(["'])start\2/g,'$1$2/start$2');
+    await this.db.put('c:'+id+':'+(n==='start'?'/start':n),fixed);
+    if(n==='start')await this.db.delete('c:'+id+':start');
+   }
+  bot.v2=true;await this.db.put('bot:'+id,bot);
+ }
+ async check(code){
+  const r=await this.run({code:'compile('+JSON.stringify(code)+', "cmd", "exec")',args:'',vars:{},user_id:'0',user_name:''});
+  return r.error||'';
+ }
+
+ async exec(id,text,userId,userName,source='приложение',forced){
+  let name=forced?cmdName(forced):cmdName(text),code=name&&await this.db.get('c:'+id+':'+name);
+  let args=forced||name==='*'?text:text.trim().replace(/^\S+\s*/,'');
+  if(!forced&&(code===undefined||name==='*')){code=await this.db.get('c:'+id+':*');args=text}
+  if(code===undefined||code==='')return{out:[],missing:name};
   const vars=Object.fromEntries(await this.list('v:'+id+':'));
   const r=await this.run({code,args,vars,user_id:userId,user_name:userName});
   for(const k in r.vars)if(r.vars[k]!==vars[k]&&k.length<=100)await this.db.put('v:'+id+':'+k,r.vars[k]);
@@ -193,7 +218,7 @@ export class Hub{
  async apply(id,commands,remove){
   const before=Object.fromEntries(await this.list('c:'+id+':')),bak={},saved=[],removed=[];
   for(const c of commands.slice(0,100)){
-   const name=cmdName(c.name),code=String(c.code||'');
+   const name=cmdName(c.name)||'*',code=String(c.code||'');
    if(!name||name.includes(':')||!code||code.length>20000)continue;
    if(!(name in bak))bak[name]=before[name]??null;
    await this.db.put('c:'+id+':'+name,code);saved.push(name);
@@ -261,6 +286,7 @@ export class Hub{
    await this.queue(id,async()=>{
     const uid=String(from.id),seen=await this.db.get('u:'+id+':'+uid);
     await this.db.put('u:'+id+':'+uid,{name:from.first_name||'',username:from.username||'',chat:msg.chat.type==='private'?chat_id:seen?.chat||null,n:(seen?.n||0)+1,last:Date.now()});
+    await this.migrate(id,bot);
     const r=await this.exec(id,text,uid,from.first_name||'','Telegram');
     for(const m of r.out){
      const markup=await this.keyboard(id,m.buttons);
@@ -272,7 +298,7 @@ export class Hub{
       await this.tg(bot.token,'sendDocument',form);
      }else if(m.text.trim())await this.tg(bot.token,'sendMessage',{chat_id,text:m.text,reply_markup:markup});
     }
-    if(r.error){await this.note(id,'/'+cmdName(text)+'\n'+r.error);await this.tg(bot.token,'sendMessage',{chat_id,text:'⚠️ Ошибка в команде'})}
+    if(r.error){await this.note(id,cmdName(text)+'\n'+r.error);await this.tg(bot.token,'sendMessage',{chat_id,text:'⚠️ Ошибка в команде'})}
    });
   }catch(e){await this.note(id,e.message)}
   return new Response('ok');

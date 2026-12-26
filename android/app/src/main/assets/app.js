@@ -222,29 +222,7 @@ go({name:'bots'});   }))));
   const m=frame(section?section[1]:'',true);
   await tabs[view.tab](m,n);
  },
- edit(){
-  const c=view.cmd;
-  const name=el('input',{value:c.name,placeholder:'имя команды',autocapitalize:'off',spellcheck:false});
-  const code=el('textarea',{value:c.code,spellcheck:false,autocapitalize:'off',autocomplete:'off',placeholder:'print("Привет")'});
-  code.setAttribute('autocorrect','off');
-  const dirty=()=>view.dirty=true;name.oninput=dirty;
-  const insert=(t,back=0)=>{code.setRangeText(t,code.selectionStart,code.selectionEnd,'end');code.selectionStart=code.selectionEnd=code.selectionEnd-back;code.focus();dirty()};
-  code.oninput=e=>{
-   dirty();
-   if(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph'){
-    const before=code.value.slice(0,code.selectionStart-1),line=before.slice(before.lastIndexOf('\n')+1);
-    const pad=line.match(/^ */)[0]+(/:\s*$/.test(line)?'    ':'');
-    if(pad)insert(pad);
-   }
-  };
-  const keys=[['⇥','    '],['print()','print("")',2],['input()','input()'],['кнопка',', button=""',1],[':',':'],['()','()',1],['""','""',1],['=','='],['[]','[]',1],['_','_']];
-  const save=guard(async()=>{const r=await api({a:'save',id:bot.id,name:name.value,old:c.old,code:code.value});c.old=r.name;name.value=r.name;view.dirty=false;toast('Сохранено')});
-  frame('Код команды',true).append(el('div',{className:'editor'},
-   el('div',{className:'row'},el('b',{textContent:'/'}),el('div',{className:'grow'},name)),code,
-   el('div',{className:'keys'},...keys.map(([l,t,b])=>el('button',{textContent:l,onpointerdown:e=>e.preventDefault(),onclick:()=>insert(t,b)}))),
-   el('div',{className:'row'},btn('Сохранить',save,'grow'),
-    c.old?btn('Удалить',guard(async()=>{if(!confirm('Удалить команду /'+c.old+'?'))return;await api({a:'delcmd',id:bot.id,name:c.old});view.dirty=false;go({name:'bot',tab:'cmds'})}),'bad'):null)));
- }
+ edit(){editorScreen()}
 };
 
 const tabs={
@@ -258,7 +236,7 @@ const tabs={
  tpl(m){
   m.append(el('div',{className:'scroll'},el('div',{className:'hint',textContent:'Добавляет готовые команды в этого бота. Команды с теми же именами заменятся (можно отменить).'}),
    ...TEMPLATES.map(t=>el('div',{className:'card'},el('b',{textContent:t.title}),btn('Добавить',guard(async()=>{
-    if(!confirm('Добавить «'+t.title+'»? Команды: '+t.commands.map(c=>'/'+c.name).join(', ')))return;
+    if(!confirm('Добавить «'+t.title+'»? Команды: '+t.commands.map(c=>c.name).join(', ')))return;
     await api({a:'import',id:bot.id,commands:t.commands});toast('Добавлено');go({name:'bot',tab:'cmds'})})))),
    btn('↩ Отменить последнее изменение',guard(async()=>{await api({a:'undo',id:bot.id});toast('Отменено')}),'ghost')));
  },
@@ -292,9 +270,9 @@ const tabs={
  },
  cmds(m){
   m.append(el('div',{className:'scroll'},
-   ...bot.commands.map(c=>el('div',{className:'card',onclick:()=>go({name:'edit',cmd:{name:c.name,old:c.name,code:c.code}})},el('b',{textContent:'/'+c.name}),el('span',{textContent:c.code.split('\n').length+' стр.'}))),
+   ...bot.commands.map(c=>el('div',{className:'card',onclick:()=>go({name:'edit',cmd:{name:c.name,old:c.name,code:c.code}})},el('b',{textContent:title(c.name)}),el('span',{textContent:c.code.split('\n').length+' стр.'}))),
    btn('+ Новая команда',()=>go({name:'edit',cmd:{name:'',old:'',code:''}})),
-   el('div',{className:'hint',textContent:'print("текст") — бот пишет\ninput() — что написали после команды\nprint("текст", button="имя команды") — кнопка\nprint(photo, "подпись") — отправить файл из переменной\nuser_id, user_name — кто пишет\nПеременные общие для всех команд.'})));
+   el('div',{className:'hint',textContent:HELP})));
  },
  vars(m){
   m.append(el('div',{className:'scroll'},
@@ -351,12 +329,12 @@ const tabs={
    const stop=()=>{clearTimeout(wait);typing.remove();if(sub)sub.textContent='бот'};
    try{
     const r=await api({a:'run',id,text});stop();
-    if(r.missing!==undefined)return add({error:'Нет команды /'+r.missing});
+    if(r.missing!==undefined)return add({error:'Нет команды «'+r.missing+'»'});
     add(...r.out,...(r.error?[{error:r.error}]:[]));
     if(r.skipped&&r.skipped.length)toast('Не сохранились переменные: '+r.skipped.join(', '));
    }catch(e){stop();add({error:e.message})}finally{busy=false}
   });
-  const input=el('input',{placeholder:'/start'});
+  const input=el('input',{autocapitalize:'off'});
   const submit=()=>{if(busy)return toast('Подожди');send(input.value);input.value=''};
   input.onkeydown=e=>{if(e.key==='Enter')submit()};
   const picker=el('input',{type:'file',hidden:true});
@@ -370,7 +348,7 @@ const tabs={
    await api({a:'upload',id,var:name,name:f.name,mime:f.type,data});
    add({me:true,text:'📎 '+f.name+' → '+name});toast('Готово: переменная '+name);
   });
-  const menu=()=>sheet(...bot.commands.map(c=>['/'+c.name,()=>send('/'+c.name)]),['Редактор команд',()=>openTab('cmds')],['Сделать через ИИ',()=>openTab('ai')]);
+  const menu=()=>sheet(...bot.commands.filter(c=>c.name!=='*').map(c=>[c.name,()=>send(c.name)]),['Редактор команд',()=>openTab('cmds')],['Сделать через ИИ',()=>openTab('ai')]);
   input.placeholder='Сообщение';
   m.append(list,el('div',{className:'bar'},
    el('div',{className:'field'},ib('smile',menu,'Команды'),input,ib('clip',()=>picker.click(),'Файл')),
@@ -384,7 +362,8 @@ const tabs={
 const shortDate=t=>{const d=new Date(t);return d.toDateString()===new Date().toDateString()?d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('ru-RU',{day:'2-digit',month:'short'})};
 const when=t=>new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const mainNav=()=>el('nav',{className:'bottom'},...[['bots','Чаты','chats'],['ai','ИИ','ai'],['settings','Настройки','set'],['help','Справка','help']].map(([v,l,ic])=>el('button',{className:view.name===v?'on':'',onclick:()=>go({name:v})},icon(ic),l)));
-const HELP='print("текст") — бот пишет\ninput() — текст после команды\nprint("текст", button="команда") — кнопка\nbutton=("Подпись","команда 10") — своя подпись\nprint(photo, "подпись") — отправить файл\nuser_id, user_name — кто пишет\nПеременные общие для всех команд.\n\nФайл: Чат → 📎 → имя латиницей.\nИИ: во вкладке «ИИ» вставь ключ, выбери модель, нажми «Продолжить» и напиши, что сделать.';
+const HELP='Имя команды — ровно то, что пишут боту: «абоба» и «/абоба» — разные команды.\nПустое имя (*) — ответ на любое другое сообщение.\n\nprint("текст") — бот пишет\ninput() — текст после команды (в * — всё сообщение)\nprint("текст", button=("Название", "команда")) — кнопка\nbutton=[("A","a"), ("B","b")] — несколько кнопок\nprint(photo, "подпись") — отправить файл\nuser_id, user_name — кто пишет\nПеременные общие для всех команд.\n\nФайл: Чат → 📎 → имя латиницей.';
+const title=name=>name==='*'?'* (любое сообщение)':name;
 
 /* ИИ: сначала ключ и модель, потом задание */
 function aiPanel(m,bots){
@@ -425,7 +404,7 @@ function aiPanel(m,bots){
    try{
     const r=await api({a:'ai',id,prompt:text.value,key:c.key,model:c.model,base:c.base});
     out.textContent='';out.append(el('div',{className:'card col'},el('div',{textContent:r.reply}),
-     el('div',{className:'hint',textContent:(r.saved.length?'Записаны: '+r.saved.map(x=>'/'+x).join(', '):'Команды не менялись')+(r.removed.length?'\nУдалены: '+r.removed.join(', '):'')}),
+     el('div',{className:'hint',textContent:(r.saved.length?'Записаны: '+r.saved.join(', '):'Команды не менялись')+(r.removed.length?'\nУдалены: '+r.removed.join(', '):'')}),
      r.bad.length?el('div',{className:'err',textContent:'Есть ошибки в коде:\n'+r.bad.join('\n')}):null),
      btn('Открыть чат с ботом',()=>{bot={id};openTab('chat')}),
      btn('↩ Отменить',guard(async()=>{await api({a:'undo',id});toast('Отменено')}),'ghost'));

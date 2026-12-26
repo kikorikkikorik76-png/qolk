@@ -49,11 +49,13 @@ def _qolk(_payload):
     def buttons(b):
         if b is None:
             return []
+        if isinstance(b, tuple) and b and all(isinstance(x, (tuple, list)) for x in b):
+            b = list(b)
         if not isinstance(b, list):
             b = [b]
         r = []
         for x in b:
-            if isinstance(x, tuple) and len(x) == 2:
+            if isinstance(x, (tuple, list)) and len(x) == 2:
                 r.append([str(x[0]), str(x[1])])
             else:
                 r.append([str(x), str(x)])

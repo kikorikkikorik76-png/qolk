@@ -190,3 +190,36 @@ dialog.sheet button{animation:up .22s ease-out both}
 #toast{display:block;opacity:0;visibility:hidden;transform:translateY(20px);transition:opacity .22s,transform .22s,visibility .22s;z-index:10}
 #toast.show{opacity:1;visibility:visible;transform:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* ---- редактор ---- */
+.ed{flex:1;min-height:0;display:flex;flex-direction:column;background:#1e1f22}
+.ed-row{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#2b2d30;flex:none}
+.ed-row input{flex:1;min-width:0;padding:8px 10px;font:14px monospace;background:#1e1f22;border-color:#43454a}
+.ed-row button{width:40px;height:38px;flex:none;border:0;border-radius:8px;background:#393b40;color:#dfe1e5;font-size:17px}
+.ed-row button.run{color:#6aab73}
+.ed-row button.save{color:#6ab3f3}
+.ed-body{flex:1;min-height:60px;display:flex;overflow:hidden}
+.ed-gutter{width:38px;flex:none;overflow:hidden;background:#1e1f22;border-right:1px solid #313438}
+.ed-lines{padding:8px 6px 0 0;text-align:right;color:#4b5059}
+.ed-lines .cur{color:#a1a3ab}
+.ed-lines .bad{color:#f75464;font-weight:700}
+.ed-code{flex:1;min-width:0;position:relative;overflow:hidden}
+.ed-lines,.ed-layer,.ed .ed-input{font:14px/21px "Droid Sans Mono",ui-monospace,monospace;letter-spacing:0;tab-size:4;white-space:pre;font-variant-ligatures:none}
+.ed-layer,.ed .ed-input{position:absolute;margin:0;padding:8px 8px;border:0;border-radius:0}
+.ed-layer{left:0;top:0;min-width:100%;color:#bcbec4;pointer-events:none}
+.ed .ed-input{inset:0;width:100%;height:100%;resize:none;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff;overflow:auto}
+.ed-input::selection{background:#214283aa}
+.ed-mark{position:absolute;left:0;right:0;top:0;height:21px;background:#f7546426;pointer-events:none}
+.tk{color:#cf8e6d}.ts{color:#6aab73}.tn{color:#2aacb8}.tc{color:#7a7e85;font-style:italic}.tb{color:#8888c6}.tf{color:#56a8f5}.ta{color:#aa4926}
+.ed-popup{position:absolute;left:8px;right:24px;max-height:168px;overflow-y:auto;background:#2b2d30;border:1px solid #43454a;border-radius:8px;box-shadow:0 6px 18px #000a;z-index:3}
+.ed-popup button{display:flex;justify-content:space-between;gap:10px;width:100%;height:34px;align-items:center;background:none;border:0;color:#dfe1e5;font:14px monospace;padding:0 10px}
+.ed-popup button:first-child{background:#2e436e}
+.ed-popup em{font:12px Roboto,system-ui,sans-serif;color:#868a91}
+.ed-status{min-height:24px;padding:3px 10px;font-size:12px;color:#868a91;background:#2b2d30;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.ed-status.ok{color:#6aab73}
+.ed-status.bad{color:#f75464}
+.ed-console{display:flex;flex-direction:column;max-height:42%;min-height:0;flex:0 1 auto;border-top:1px solid #43454a}
+.ed-out{overflow-y:auto;padding:8px 10px;font:13px/1.45 monospace;white-space:pre-wrap;color:#dfe1e5;min-height:40px}
+.ed-out .dim{color:#868a91}
+.ed-out .bad{color:#f75464}
+.ed .keys{padding:6px 8px;background:#2b2d30;flex:none}
+.ed .keys button{min-width:42px;background:#393b40}
