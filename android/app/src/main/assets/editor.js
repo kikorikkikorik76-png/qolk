@@ -185,7 +185,7 @@ function editorScreen(){
  const tool=(text,label,onclick,cls='')=>el('button',{type:'button',className:cls,textContent:text,onclick,ariaLabel:label});
  frame('Редактор',true).append(el('div',{className:'ed'},
   el('div',{className:'ed-row ed-top'},name,tool('▶','Запустить',run,'run'),tool('✓','Сохранить',save,'save'),
-   c.old?tool('🗑','Удалить',async()=>{if(!confirm('Удалить команду '+title(c.old)+'?'))return;try{await api({a:'delcmd',id:botId,name:c.old});view.dirty=false;go({name:'bot',tab:'cmds'})}catch(e){toast(e.message)}}):null),
+   c.old?tool('🗑','Удалить',async()=>{if(!await confirmBox('Удалить команду',title(c.old),'Удалить',{bad:true}))return;try{await api({a:'delcmd',id:botId,name:c.old});view.dirty=false;go({name:'bot',tab:'cmds'})}catch(e){toast(e.message)}}):null),
   el('div',{className:'ed-body'},el('div',{className:'ed-gutter'},lines),el('div',{className:'ed-code'},mark,layer,area,popup)),
   status,out,
   el('div',{className:'keys'},...keys.map(([l,fn])=>el('button',{type:'button',textContent:l,onpointerdown:e=>e.preventDefault(),onclick:fn})))));

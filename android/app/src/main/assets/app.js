@@ -2,7 +2,8 @@
 const $=s=>document.querySelector(s);
 const DEFAULT_SERVER='https://qolk.kikorikkikorik76.workers.dev';
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-let view={name:'bots'},bot=null,busy=false,nav=0;
+let view={name:'bots'},bot=null,busy=false,nav=0,backHook=null,pending=null;
+const cache={};
 
 function el(tag,props,...kids){
  const e=Object.assign(document.createElement(tag),props||{});
@@ -59,6 +60,17 @@ const ICONS={
  search:'M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L21 21',
  checks:'M2 13l4 4L16 7M11 16l1 1L22 7',
  smile:'M20 13a8 8 0 11-9-9c0 5 4 9 9 9zM20 13L11 4M8.5 14c1 1.5 4 1.5 5 0M8 10h.01',
+ reply:'M10 7L4 12l6 5M4 12h10a6 6 0 016 6v1',
+ forward:'M14 7l6 5-6 5M20 12H10a6 6 0 00-6 6v1',
+ copy:'M9 9h11v12H9zM15 9V4H4v12h5',
+ pin:'M9 3h7l-1 6 4 4H6l4-4zM12 13v8',
+ trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6',
+ select:'M12 21a9 9 0 100-18 9 9 0 000 18zM8 12l3 3 5-6',
+ close:'M6 6l12 12M18 6L6 18',
+ link:'M14 6l6 5-6 5M20 11C10 11 5 14 4 19',
+ stop:'M12 21a9 9 0 100-18 9 9 0 000 18zM8 12h8',
+ cmd:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+ at:'M12 16a4 4 0 100-8 4 4 0 000 8zM16 12v2a3 3 0 006 0v-2a10 10 0 10-4 8',
  set:'M12 15a3 3 0 100-6 3 3 0 000 6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'
 };
 function icon(name){
@@ -89,30 +101,51 @@ function snapshot(){
  const from=m.querySelectorAll('.scroll');mc.querySelectorAll('.scroll').forEach((e,i)=>e.scrollTop=from[i].scrollTop);
  return g;
 }
-function animate(g,kind){
- const page=[$('header'),$('#main')],o={duration:340,easing:'cubic-bezier(.22,.8,.24,1)'};
+function flyer(from,to,node,o){
+ const c=node.cloneNode(true);c.classList.add('flyer');
+ const at=r=>({left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px',fontSize:r.height*.42+'px'});
+ Object.assign(c.style,at(from));document.body.append(c);
+ c.animate([at(from),at(to)],{...o,fill:'forwards'}).onfinish=()=>c.remove();
+}
+function animate(g,kind,hero){
+ const page=[$('header'),$('#main')],o={duration:340,easing:EASE};
  const done=()=>{g.remove();page.forEach(e=>e.classList.remove('over','under'))};
+ if(hero){
+  const target=page.map(e=>e.querySelector('.ava')).find(Boolean);
+  if(target){
+   const to=target.getBoundingClientRect(),old=g.querySelector('.ava');
+   if(old)old.style.visibility='hidden';target.style.visibility='hidden';
+   flyer(hero.rect,to,hero.node,o);
+   g.style.zIndex=3;g.animate([{opacity:1},{opacity:0}],{duration:220,fill:'forwards'});
+   $('#main').animate([{opacity:0,transform:'translateY(40px)'},{opacity:1,transform:'none'}],o);
+   setTimeout(()=>{target.style.visibility='';done()},o.duration);return;
+  }
+ }
  if(kind==='fade'){
   g.animate([{opacity:1},{opacity:0}],{duration:180,fill:'forwards'});
   page.forEach(e=>e.animate([{opacity:0,transform:'scale(.97)'},{opacity:1,transform:'none'}],{duration:240,easing:o.easing}));
   setTimeout(done,260);return;
  }
  const fwd=kind==='forward';
- g.style.zIndex=fwd?1:3;page.forEach(e=>e.classList.add(fwd?'over':'under'));
+ g.style.zIndex=fwd?1:6;page.forEach(e=>e.classList.add(fwd?'over':'under'));
  g.animate([{transform:'none',filter:'brightness(1)'},{transform:fwd?'translateX(-28%)':'translateX(100%)',filter:fwd?'brightness(.6)':'brightness(1)'}],{...o,fill:'forwards'});
  page.forEach(e=>e.animate([{transform:fwd?'translateX(100%)':'translateX(-28%)'},{transform:'none'}],o));
  setTimeout(done,o.duration+20);
 }
 function frame(title,back){
- const kind=motion;motion='';
- if(kind&&!calm()&&$('#main').children.length){const g=snapshot();queueMicrotask(()=>animate(g,kind))}
+ const kind=motion;motion='';backHook=null;
+ if(kind&&!calm()&&$('#main').children.length){
+  const tab=view.name==='bot'&&view.tab,a=document.querySelector('header .pill .ava,#main .who .ava');
+  const hero=a&&((tab==='info'&&a.closest('.pill'))||(tab==='chat'&&a.closest('.who')))?{rect:a.getBoundingClientRect(),node:a.cloneNode(true)}:null;
+  const g=snapshot();queueMicrotask(()=>animate(g,kind,hero));
+ }
  const chat=view.name==='bot'&&view.tab==='chat'&&!!bot.name,h=$('header');
  document.body.classList.toggle('tg',chat);
  h.textContent='';
  if(chat)h.append(
   Object.assign(ib('back',()=>goBack(),'Назад','round'),{id:'back'}),
   el('div',{className:'pill',onclick:()=>openTab('info')},avatar(bot.name),el('div',{className:'head'},el('h1',{textContent:bot.name}),el('div',{id:'sub',textContent:'бот'}))),
-  ib('more',()=>sheet(['Профиль бота',()=>openTab('info')],['Редактор команд',()=>openTab('cmds')],['Сделать через ИИ',()=>openTab('ai')],['Очистить историю',()=>{store.set('chat:'+bot.id,[]);go(view)}]),'Ещё','round'));
+  ib('more',e=>popup(e.currentTarget,['users','Профиль бота',()=>openTab('info')],['code','Редактор команд',()=>openTab('cmds')],['ai','Сделать через ИИ',()=>openTab('ai')],['search','Поиск',()=>findHook&&findHook()],['trash','Очистить историю',guard(async()=>{if(!await confirmBox('Очистить историю','Удалить все сообщения в этом чате?','Очистить',{bad:true,name:bot.name}))return;document.querySelectorAll('.scroll.chat .mrow').forEach(dust);store.set('chat:'+bot.id,[]);store.set('pin:'+bot.id,null);go(view)}),true]),'Ещё','round'));
  else{
   if(back)h.append(Object.assign(ib('back',()=>goBack(),'Назад'),{id:'back'}));
   h.append(el('div',{className:'head'},el('h1',{id:'title',textContent:title})));
@@ -120,7 +153,7 @@ function frame(title,back){
  const m=$('#main');m.textContent='';return m;
 }
 async function go(v){
- if(view.name==='edit'&&view.dirty&&!confirm('Выйти без сохранения кода?'))return;
+ if(view.name==='edit'&&view.dirty&&!await confirmBox('Выйти без сохранения?','Изменения в коде пропадут.','Выйти',{bad:true}))return;
  const key=v.name+':'+(v.tab||'');
  if(key!==shown){const a=depth(view),b=depth(v);motion=b>a?'forward':b<a?'back':'fade';shown=key}else motion='';
  view=v;const n=++nav;
@@ -131,8 +164,9 @@ async function go(v){
  }
 }
 window.goBack=()=>{
- const d=document.querySelector('dialog');
+ const d=[...document.querySelectorAll('dialog:not(.closing)')].pop();
  if(d){shut(d);return true}
+ if(backHook){backHook();return true}
  if(view.name==='edit'){go({name:'bot',tab:'cmds'});return true}
  if(view.name==='bot'&&view.tab!=='chat'){openTab(view.tab==='info'?'chat':'info');return true}
  if(view.name!=='bots'){go({name:'bots'});return true}
@@ -150,19 +184,8 @@ const screens={
     let u=url.value.trim().replace(/\/+$/,'');if(!/^https?:\/\//.test(u))u='https://'+u;
     const old=store.get('conn');store.set('conn',{url:u,pass:pass.value});
     try{await api({a:'bots'})}catch(e){store.set('conn',old||null);throw e}
-    
-/* волна от пальца */
-document.addEventListener('pointerdown',e=>{
- const t=e.target.closest('button,.chatrow,.card,.pill');
- if(!t||t.disabled||calm())return;
- const r=t.getBoundingClientRect(),size=2.2*Math.max(r.width,r.height);
- if(getComputedStyle(t).position==='static')t.style.position='relative';
- t.style.overflow='hidden';
- const w=el('span',{className:'wave'});
- w.style.cssText=`width:${size}px;height:${size}px;left:${e.clientX-r.left-size/2}px;top:${e.clientY-r.top-size/2}px`;
- t.append(w);setTimeout(()=>w.remove(),550);
-},{passive:true});
-go({name:'bots'});   }))));
+    go({name:'bots'});
+   }))));
  },
  async bots(n){
   if(!store.get('conn'))return go({name:'conn'});
@@ -200,7 +223,7 @@ go({name:'bots'});   }))));
   h.textContent='';
   h.append(el('div',{className:'me-ava'},el('div',{textContent:'q'})),el('div',{className:'head'},el('h1',{className:'brand',textContent:'qolk bot'})),search,
    ib('search',()=>{search.hidden=!search.hidden;h.querySelector('.head').hidden=!search.hidden;if(search.hidden){search.value='';query='';draw()}else search.focus()},'Поиск'),
-   ib('more',()=>sheet(['Новый бот',create],['Настройки',()=>go({name:'settings'})],['Справка',()=>go({name:'help'})]),'Ещё'));
+   ib('more',e=>popup(e.currentTarget,['pen','Новый бот',create],['set','Настройки',()=>go({name:'settings'})],['help','Справка',()=>go({name:'help'})]),'Ещё'));
   draw();
   m.append(tabsBar,list,ib('pen',create,'Новый бот','fab'),mainNav());
  },
@@ -212,31 +235,33 @@ go({name:'bots'});   }))));
   const m=frame('Настройки');
   m.append(el('div',{className:'scroll'},el('div',{className:'group'},
    row('ai','#a06ee1','Ключ и модель нейросети','',()=>{store.set('ai',{...store.get('ai',{}),ready:false});go({name:'ai'})}),
-   row('logs','#d9685f','Очистить историю чатов','',()=>{if(!confirm('Очистить историю всех чатов на телефоне?'))return;for(const k of Object.keys(localStorage))if(k.startsWith('chat:'))localStorage.removeItem(k);toast('Очищено')}))),mainNav());
+   row('logs','#d9685f','Очистить историю чатов','',async()=>{if(!await confirmBox('Очистить историю','Удалить переписку всех чатов на этом телефоне?','Очистить',{bad:true}))return;for(const k of Object.keys(localStorage))if(k.startsWith('chat:'))localStorage.removeItem(k);toast('Очищено')}))),mainNav());
  },
  help(){const m=frame('Справка');m.append(el('div',{className:'scroll'},el('div',{className:'card hint',textContent:HELP})),mainNav())},
  async bot(n){
-  const data=await api({a:'get',id:bot.id});if(n!==nav)return;
-  Object.assign(bot,data);
-  const section=SECTIONS.find(x=>x[0]===view.tab);
-  const m=frame(section?section[1]:'',true);
-  await tabs[view.tab](m,n);
+  const id=bot.id,tab=view.tab,known=cache[id],quick=known&&(tab==='chat'||tab==='info');
+  const show=async()=>{const section=SECTIONS.find(x=>x[0]===tab);const m=frame(section?section[1]:'',true);await tabs[tab](m,n)};
+  if(quick){
+   /* рисуем сразу из памяти, свежие данные догружаются следом */
+   Object.assign(bot,known);await show();
+   const data=await api({a:'get',id});if(n!==nav)return;
+   const changed=JSON.stringify(data)!==JSON.stringify(known);cache[id]=data;Object.assign(bot,data);
+   if(changed&&tab==='info')await show();
+   return;
+  }
+  const data=await api({a:'get',id});if(n!==nav)return;
+  cache[id]=data;Object.assign(bot,data);await show();
  },
  edit(){editorScreen()}
 };
 
 const tabs={
- info(m){
-  const count={cmds:bot.commands.length,vars:bot.vars.length,tg:bot.tg?'@'+bot.tg:'не подключён'};
-  m.append(el('div',{className:'scroll profile'},
-   el('div',{className:'who'},avatar(bot.name),el('h2',{textContent:bot.name}),el('div',{className:'hint',textContent:bot.tg?'@'+bot.tg:'бот'})),
-   el('div',{className:'group'},...SECTIONS.map(([t,title,ic,bg])=>row(ic,bg,title,count[t]===undefined?'':String(count[t]),()=>openTab(t))))));
- },
+ info(m){profile(m)},
  ai(m){aiPanel(m,[{id:bot.id,name:bot.name,tg:bot.tg}])},
  tpl(m){
   m.append(el('div',{className:'scroll'},el('div',{className:'hint',textContent:'Добавляет готовые команды в этого бота. Команды с теми же именами заменятся (можно отменить).'}),
    ...TEMPLATES.map(t=>el('div',{className:'card'},el('b',{textContent:t.title}),btn('Добавить',guard(async()=>{
-    if(!confirm('Добавить «'+t.title+'»? Команды: '+t.commands.map(c=>c.name).join(', ')))return;
+    if(!await confirmBox('Добавить «'+t.title+'»?','Команды: '+t.commands.map(c=>c.name).join(', '),'Добавить'))return;
     await api({a:'import',id:bot.id,commands:t.commands});toast('Добавлено');go({name:'bot',tab:'cmds'})})))),
    btn('↩ Отменить последнее изменение',guard(async()=>{await api({a:'undo',id:bot.id});toast('Отменено')}),'ghost')));
  },
@@ -244,7 +269,7 @@ const tabs={
   const{users}=await api({a:'users',id:bot.id});if(n!==nav)return;
   const text=el('textarea',{rows:3,placeholder:'Текст рассылки всем'});
   m.append(el('div',{className:'scroll'},text,btn('Разослать',guard(async()=>{
-    if(!text.value.trim()||!confirm('Отправить всем?'))return;
+    if(!text.value.trim()||!await confirmBox('Рассылка','Отправить это сообщение всем?','Отправить'))return;
     let after='',sent=0;do{const r=await api({a:'cast',id:bot.id,text:text.value,after});sent+=r.sent;after=r.next}while(after);
     toast('Отправлено: '+sent)})),
    el('div',{className:'hint',textContent:'Всего людей: '+users.length}),
@@ -277,7 +302,7 @@ const tabs={
  vars(m){
   m.append(el('div',{className:'scroll'},
    ...bot.vars.map(v=>el('div',{className:'card'},el('b',{textContent:v.name}),el('span',{textContent:v.file?'📎 '+v.file:v.value.slice(0,24)}),
-    btn('✕',guard(async()=>{if(!confirm('Удалить переменную '+v.name+'?'))return;await api({a:'delvar',id:bot.id,name:v.name});go(view)}),'bad'))),
+    btn('✕',guard(async()=>{if(!await confirmBox('Удалить переменную',v.name,'Удалить',{bad:true}))return;await api({a:'delvar',id:bot.id,name:v.name});go(view)}),'bad'))),
    bot.vars.length?null:el('div',{className:'hint',textContent:'Пусто. Переменные появятся после команд или когда пришлёшь файл в чат.'})));
  },
  set(m){
@@ -295,68 +320,9 @@ const tabs={
     if(window.Android)Android.save(file,'application/json',data);else el('a',{href:'data:application/json;base64,'+data,download:file}).click();
    },'ghost'),
    btn('Загрузить команды из файла',()=>picker.click(),'ghost'),picker,
-   btn('Удалить бота',guard(async()=>{if(!confirm('Удалить бота «'+bot.name+'» со всеми командами и файлами?'))return;await api({a:'delete',id:bot.id});store.set('chat:'+bot.id,[]);go({name:'bots'})}),'bad')));
+   btn('Удалить бота',guard(async()=>{await removeBot()}),'bad')));
  },
- chat(m){
-  const id=bot.id,key='chat:'+id,list=el('div',{className:'scroll chat'});
-  let day='';
-  const draw=(msg,fresh)=>{
-   list.querySelector(':scope>.hint')?.remove();
-   const d=msg.at?new Date(msg.at).toLocaleDateString('ru-RU',{day:'numeric',month:'long'}):'';
-   if(d&&d!==day){day=d;list.append(el('div',{className:'date',textContent:d}))}
-   const stamp=()=>msg.at?el('time',{textContent:new Date(msg.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}):null;
-   const pop=e=>{if(fresh===true)e.classList.add('new');return e};
-   if(msg.me){const t=stamp();if(t)t.append(icon('checks'));list.append(pop(el('div',{className:'msg me'},document.createTextNode(msg.text),t)));return}
-   if(msg.error){list.append(pop(el('div',{className:'msg err',textContent:msg.error})));return}
-   const box=el('div',{className:'msg'});
-   if(msg.file)box.append(fileView(id,msg));
-   if(msg.text)box.append(document.createTextNode(msg.text));
-   const t=stamp();if(t)box.append(t);
-   if(msg.buttons&&msg.buttons.length)list.append(pop(el('div',{className:'keyed'},box,el('div',{className:'inline'},...msg.buttons.map(([l,c])=>el('button',{textContent:l,onclick:()=>send(c,l)}))))));
-   else list.append(pop(box));
-  };
-  const add=(...msgs)=>{
-   msgs.forEach(x=>x.at=Date.now());
-   const h=store.get(key,[]).concat(msgs).slice(-100);store.set(key,h);
-   if(list.isConnected){msgs.forEach(x=>draw(x,true));list.scrollTo({top:list.scrollHeight,behavior:'smooth'})}
-  };
-  const send=guard(async(text,shown)=>{
-   text=text.trim();if(!text)return;
-   if(busy)return toast('Подожди, предыдущая команда ещё выполняется');
-   busy=true;add({me:true,text:shown||text});
-   const typing=el('div',{className:'msg typing new'},el('i'),el('i'),el('i')),sub=$('#sub');
-   const wait=setTimeout(()=>{if(list.isConnected){list.append(typing);list.scrollTo({top:list.scrollHeight,behavior:'smooth'});if(sub)sub.textContent='печатает…'}},150);
-   const stop=()=>{clearTimeout(wait);typing.remove();if(sub)sub.textContent='бот'};
-   try{
-    const r=await api({a:'run',id,text});stop();
-    if(r.missing!==undefined)return add({error:'Нет команды «'+r.missing+'»'});
-    add(...r.out,...(r.error?[{error:r.error}]:[]));
-    if(r.skipped&&r.skipped.length)toast('Не сохранились переменные: '+r.skipped.join(', '));
-   }catch(e){stop();add({error:e.message})}finally{busy=false}
-  });
-  const input=el('input',{autocapitalize:'off'});
-  const submit=()=>{if(busy)return toast('Подожди');send(input.value);input.value=''};
-  input.onkeydown=e=>{if(e.key==='Enter')submit()};
-  const picker=el('input',{type:'file',hidden:true});
-  picker.onchange=guard(async()=>{
-   const f=picker.files[0];picker.value='';if(!f)return;
-   if(f.size>10*1024*1024)return toast('Файл больше 10 МБ');
-   const name=await ask('Имя переменной для «'+f.name+'» (латиницей)','','Отправить');
-   if(!name)return;
-   const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]||'');r.onerror=rej;r.readAsDataURL(f)});
-   toast('Отправляю…');
-   await api({a:'upload',id,var:name,name:f.name,mime:f.type,data});
-   add({me:true,text:'📎 '+f.name+' → '+name});toast('Готово: переменная '+name);
-  });
-  const menu=()=>sheet(...bot.commands.filter(c=>c.name!=='*').map(c=>[c.name,()=>send(c.name)]),['Редактор команд',()=>openTab('cmds')],['Сделать через ИИ',()=>openTab('ai')]);
-  input.placeholder='Сообщение';
-  m.append(list,el('div',{className:'bar'},
-   el('div',{className:'field'},ib('smile',menu,'Команды'),input,ib('clip',()=>picker.click(),'Файл')),
-   ib('send',submit,'Отправить','send'),picker));
-  const h=store.get(key,[]);h.forEach(x=>draw(x));
-  if(!h.length)list.append(el('div',{className:'hint',textContent:'Напиши команду, например /start'}));
-  list.scrollTop=list.scrollHeight;
- }
+ chat(m){chatScreen(m)}
 };
 
 const shortDate=t=>{const d=new Date(t);return d.toDateString()===new Date().toDateString()?d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('ru-RU',{day:'2-digit',month:'short'})};
@@ -427,4 +393,15 @@ function fileView(id,msg){
  if(/^image\//.test(msg.mime))load().then(f=>box.prepend(el('img',{src:'data:'+f.mime+';base64,'+f.data}))).catch(()=>{});
  return box;
 }
+/* волна от пальца */
+document.addEventListener('pointerdown',e=>{
+ const t=e.target.closest('button,.chatrow,.card,.pill');
+ if(!t||t.disabled||calm())return;
+ const r=t.getBoundingClientRect(),size=2.2*Math.max(r.width,r.height);
+ if(getComputedStyle(t).position==='static')t.style.position='relative';
+ t.style.overflow='hidden';
+ const w=el('span',{className:'wave'});
+ w.style.cssText=`width:${size}px;height:${size}px;left:${e.clientX-r.left-size/2}px;top:${e.clientY-r.top-size/2}px`;
+ t.append(w);setTimeout(()=>w.remove(),550);
+},{passive:true});
 go({name:'bots'});

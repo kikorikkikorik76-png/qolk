@@ -223,3 +223,123 @@ dialog.sheet button{animation:up .22s ease-out both}
 .ed-out .bad{color:#f75464}
 .ed .keys{padding:6px 8px;background:#2b2d30;flex:none}
 .ed .keys button{min-width:42px;background:#393b40}
+/* ---- чат поверх обоев, шапка плавает ---- */
+body{position:relative}
+body.tg,.ghost.tg{background:#000 var(--wall)}
+body.tg header,.ghost.tg header{position:absolute;left:0;right:0;top:0;z-index:5;height:68px;background:linear-gradient(#000 20%,#000c 55%,#0000)}
+body.tg header.over{position:absolute;z-index:5;background:linear-gradient(#000 20%,#000c 55%,#0000)}
+body.tg header.under{position:absolute;z-index:1;background:linear-gradient(#000 20%,#000c 55%,#0000)}
+body.tg main.over,body.tg main.under{background:#000 var(--wall)}
+.scroll.chat{padding-top:74px;overflow-x:hidden}
+.scroll.chat.has-pin{padding-top:122px}
+.scroll.chat>.mrow:first-of-type{margin-top:0}
+.scroll.chat>.date:first-child{margin-top:auto}
+.scroll.chat>.hint{margin:auto}
+.scroll.chat>:first-child{margin-top:auto}
+.composer{flex:none;position:relative}
+.mrow{position:relative;display:flex;flex-direction:column;align-items:flex-start;flex:none;border-radius:6px;transition:padding .24s cubic-bezier(.22,.8,.24,1),background-color .2s,opacity .2s;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.mrow.me{align-items:flex-end}
+.mrow .msg{cursor:pointer;transition:filter .2s}
+.mrow .msg:active{filter:brightness(1.18)}
+.msg.me .err,.msg.err{color:var(--bad)}
+.msg.new{animation:msg .3s cubic-bezier(.22,.9,.3,1.15) both}
+.keyed.new .inline button{animation:up .25s ease-out both}
+.msg time svg{width:17px;height:17px;vertical-align:-4px;margin-left:3px}
+.fwd{font-size:13px;font-weight:600;color:#c9d6ff;margin-bottom:2px}
+.quote{display:flex;flex-direction:column;border-left:3px solid #fff;background:#ffffff1f;border-radius:6px;padding:3px 8px;margin:1px 0 4px;font-size:14px}
+.quote span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;opacity:.85}
+.react{display:inline-block;background:#ffffff26;border-radius:14px;padding:2px 9px;margin:4px 6px 0 0;font-size:17px;animation:pop .45s cubic-bezier(.3,1.9,.5,1) both;vertical-align:bottom}
+.msg:has(.react) .react{display:table}
+.mrow.flash{animation:flash 1.3s ease-out}
+@keyframes flash{0%,40%{background:#5876e840}to{background:transparent}}
+.mrow.dim{opacity:.22}
+.swipe{position:absolute;right:-48px;top:50%;width:36px;height:36px;border-radius:50%;background:#2c2c2ee6;display:flex;align-items:center;justify-content:center}
+.swipe svg{width:20px;height:20px}
+/* выбор */
+.mrow::before{content:"";position:absolute;left:4px;bottom:8px;width:20px;height:20px;border-radius:50%;border:2px solid #fff;opacity:0;transform:scale(.3);transition:opacity .2s,transform .25s cubic-bezier(.3,1.8,.5,1),background-color .2s}
+.select>.mrow{padding-left:34px;cursor:pointer}
+.select>.mrow .msg,.select>.mrow .inline{pointer-events:none}
+.select>.mrow::before{opacity:1;transform:none}
+.select>.mrow.on{background:#3d5a9e3d}
+.select>.mrow.on::before{background:#4cc35a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 10.5l3.5 3.5L15 7'/%3E%3C/svg%3E");background-size:cover}
+.selbar{position:absolute;inset:0;display:flex;align-items:center;gap:8px;padding:0 10px;background:#000;z-index:6;animation:drop .22s cubic-bezier(.22,.8,.24,1)}
+.selbar.closing{animation:drop .17s ease-in reverse forwards}
+.selbar .find{flex:1;height:46px;border-radius:23px;border:0}
+.selbar .pill{padding:0 16px}
+@keyframes drop{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
+.capsule{display:flex;height:46px;border-radius:23px;background:#1c1c1eee;padding:0 4px;flex:none}
+header .capsule button{width:40px;height:46px}
+.selbottom{position:absolute;inset:auto 0 0;height:64px;display:flex;justify-content:space-between;align-items:center;padding:0 8px;background:#000;animation:up .22s ease-out;z-index:2}
+.selbottom.closing{animation:up .17s ease-in reverse forwards}
+.selbottom button{display:flex;align-items:center;gap:8px;height:46px;min-width:44%;justify-content:center;border:0;border-radius:23px;background:#1c1c1e;color:#fff;font-size:15px;font-weight:600}
+/* закреп, ответ, дата, вниз */
+.pinned{position:absolute;left:8px;right:8px;top:70px;z-index:4;display:flex;align-items:center;gap:6px;background:#1c1c1ef2;border-radius:16px;padding:5px 6px 5px 14px;animation:drop .25s ease-out}
+.pinned>div,.context>div{flex:1;min-width:0;display:flex;flex-direction:column;font-size:14px}
+.pinned>div{border-left:2px solid var(--link);padding-left:9px}
+.pinned b,.context b{color:var(--link);font-size:14px}
+.pinned span,.context span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+.pinned button,.context button{background:none;border:0;color:var(--dim);width:36px;height:36px;display:flex;align-items:center;justify-content:center}
+.context{display:flex;align-items:center;gap:12px;margin:0 8px;padding:7px 8px 7px 16px;background:#1c1c1e;border-radius:22px;color:var(--link);animation:up .22s ease-out}
+.context.closing{animation:up .16s ease-in reverse forwards}
+.date.floating{position:absolute;left:50%;top:74px;z-index:3;transform:translateX(-50%);opacity:0;transition:opacity .25s;pointer-events:none}
+.has-pin~.date.floating,.pinned:not([hidden])~.date.floating{top:122px}
+.date.floating.show{opacity:1}
+.down{position:absolute;right:10px;bottom:72px;width:44px;height:44px;border-radius:50%;border:0;background:#1c1c1ef2;color:var(--dim);display:flex;align-items:center;justify-content:center;opacity:0;transform:translateY(20px) scale(.5);pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.3,1.5,.5,1);z-index:3}
+.down svg{transform:rotate(-90deg)}
+.down.show{opacity:1;transform:none;pointer-events:auto}
+/* кнопка отправки */
+.bar>button.send{position:relative;flex:none}
+.bar>button.send svg{position:absolute;transition:transform .25s cubic-bezier(.3,1.6,.5,1),opacity .18s}
+.bar>button.send svg:last-of-type,.bar>button.send.typed svg:first-of-type{opacity:0;transform:scale(.3) rotate(-60deg)}
+.bar>button.send.typed svg:last-of-type{opacity:1;transform:none}
+/* всплывающие меню */
+dialog.pop{margin:0;position:fixed;width:max-content;max-width:calc(100vw - 16px);padding:0;background:none;border:0;overflow:visible;outline:none;animation:grow .24s cubic-bezier(.22,.9,.3,1.12)}
+dialog.pop.closing{animation:grow .15s ease-in reverse forwards}
+dialog.pop::backdrop{background:#0003}
+dialog.ctx::backdrop{background:#0006}
+@keyframes grow{from{opacity:0;transform:scale(.45)}to{opacity:1;transform:none}}
+.menu-box{background:#1f1f22f7;border-radius:18px;padding:6px 0;box-shadow:0 8px 28px #000c;min-width:220px;width:max-content}
+.mi{display:flex;align-items:center;gap:16px;width:100%;background:none;border:0;color:#fff;font-size:15px;padding:11px 18px;text-align:left;animation:slide .24s ease-out both}
+.mi svg{width:21px;height:21px;color:#c7c7cc}
+.mi.bad,.mi.bad svg{color:var(--bad)}
+.mi:active{background:#ffffff14}
+@keyframes slide{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.reacts{display:flex;gap:2px;background:#1f1f22f7;border-radius:26px;padding:5px 8px;margin-bottom:8px;box-shadow:0 6px 20px #000a;width:max-content;max-width:calc(100vw - 16px)}
+.reacts button{background:none;border:0;font-size:25px;width:40px;height:40px;animation:emoji .4s cubic-bezier(.3,2,.5,1) both}
+.reacts button:active{transform:scale(1.5)}
+@keyframes emoji{from{opacity:0;transform:translateY(10px) scale(.1) rotate(-40deg)}to{opacity:1;transform:none}}
+.spark{position:fixed;z-index:20;pointer-events:none;line-height:1}
+.dust{position:fixed;z-index:20;pointer-events:none}
+.offscreen{position:fixed;left:-999px;opacity:0}
+.flyer{position:fixed!important;z-index:30;margin:0;pointer-events:none;animation:none!important}
+/* окно подтверждения */
+dialog.confirm{width:86%;max-width:360px;border-radius:24px;padding:20px 20px 10px;outline:none;background:#1f1f22}
+.confirm-head{display:flex;align-items:center;gap:12px;font-size:19px;margin-bottom:12px}
+.confirm-head .ava{width:38px;height:38px;font-size:16px}
+.confirm-text{font-size:15px;margin-bottom:12px;white-space:pre-wrap}
+.confirm-row{display:flex;justify-content:flex-end;gap:4px}
+.confirm-row button{background:none;border:0;border-radius:18px;color:var(--link);font-size:15px;font-weight:600;padding:10px 14px}
+.confirm-row button.bad{color:var(--bad)}
+/* экран пересылки */
+dialog.page{margin:0;width:100%;max-width:100%;height:100%;max-height:100%;border:0;border-radius:0;padding:0;background:var(--bg);outline:none;animation:from-right .3s cubic-bezier(.22,.8,.24,1)}
+dialog.page[open]{display:flex;flex-direction:column;animation:from-right .3s cubic-bezier(.22,.8,.24,1)}
+dialog.page.closing{animation:from-right .2s ease-in reverse forwards}
+@keyframes from-right{from{transform:translateX(100%)}to{transform:none}}
+.page-head{display:flex;align-items:center;gap:18px;height:60px;padding:0 14px;font-size:19px;flex:none}
+.page-head button{background:none;border:0;color:#fff}
+dialog.page .find{margin:0 10px 8px;width:auto;border-radius:22px;border:0;flex:none}
+/* профиль */
+header .grow{flex:1}
+.who{transition:padding .34s cubic-bezier(.22,.8,.24,1)}
+.who .ava{transition:width .34s cubic-bezier(.22,.8,.24,1),height .34s cubic-bezier(.22,.8,.24,1),border-radius .34s,font-size .34s;cursor:pointer}
+.who.big{padding:0;margin:-12px -12px 0;align-items:flex-start}
+.who.big .ava{width:100%;height:min(100vw,60vh);border-radius:0;font-size:180px}
+.who.big h2,.who.big .hint{padding-left:18px;text-align:left}
+.actions{display:flex;gap:8px}
+.actions button{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;background:#161618;border:0;border-radius:16px;color:#fff;font-size:12px;padding:10px 4px;animation:up .3s ease-out both}
+.actions button:nth-child(2){animation-delay:.04s}.actions button:nth-child(3){animation-delay:.08s}.actions button:nth-child(4){animation-delay:.12s}
+.actions button:active{transform:scale(.92)}
+.username{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--panel);border:0;border-radius:18px;color:#fff;font-size:16px;padding:10px 16px;text-align:left}
+.username b{font-weight:400}
+.username small{display:block;color:var(--dim);font-size:13px}
+.profile .group .setrow{animation-delay:.08s}
